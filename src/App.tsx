@@ -786,6 +786,29 @@ export default function App() {
 
   const firestoreSubjectsRef = useRef<RegionalSubject[]>(readCloudCacheSubjects());
   const serverSubjectsRef = useRef<RegionalSubject[]>([]);
+  const [cloudSyncedIds, setCloudSyncedIds] = useState<Set<string>>(
+    () => new Set(readCloudCacheSubjects().filter((s) => !s.isDeleted).map((s) => s.id))
+  );
+  const [localUnsyncedCount, setLocalUnsyncedCount] = useState<number>(() => {
+    const cloudIds = new Set(readCloudCacheSubjects().filter((s) => !s.isDeleted).map((s) => s.id));
+    return readLocalCustomSubjects().filter((s) => !s.isDeleted && !cloudIds.has(s.id)).length;
+  });
+  const [isSyncingLocalToCloud, setIsSyncingLocalToCloud] = useState<boolean>(false);
+  const [cloudSyncWarning, setCloudSyncWarning] = useState<string | null>(null);
+
+  const refreshCloudSyncStatus = () => {
+    const activeCloudIds = new Set(
+      firestoreSubjectsRef.current.filter((s) => !s.isDeleted).map((s) => s.id)
+    );
+    const unsyncedLocal = readLocalCustomSubjects().filter(
+      (s) => !s.isDeleted && !activeCloudIds.has(s.id)
+    );
+    setCloudSyncedIds(activeCloudIds);
+    setLocalUnsyncedCount(unsyncedLocal.length);
+    if (unsyncedLocal.length === 0) {
+      setCloudSyncWarning(null);
+    }
+  };
 
   const rebuildMergedSubjects = () => {
     const merged = mergeAllSubjectSources(
@@ -795,6 +818,7 @@ export default function App() {
       readLocalDeletedIds()
     );
     setRegionalSubjects(merged);
+    refreshCloudSyncStatus();
   };
 
   // Bibliothèque des Sujets Régionaux Officiels (chargement instantané depuis le cache Cloud + localStorage + défaut)
@@ -812,6 +836,65 @@ export default function App() {
   const isFirebaseAdmin = isFirebaseTeacherAdmin(firebaseUser);
   const [teacherAuthLoading, setTeacherAuthLoading] = useState<boolean>(false);
   const [isSavingTeacherSubject, setIsSavingTeacherSubject] = useState<boolean>(false);
+
+  // Pousse automatiquement vers Firestore tous les sujets présents uniquement sur cet ordinateur (localStorage)
+  const syncUnsyncedLocalSubjectsToCloud = async (
+    silentIfEmpty = true
+  ): Promise<{ synced: number; failed: number; lastError?: string }> => {
+    if (!isFirebaseTeacherAdmin(auth.currentUser)) {
+      return { synced: 0, failed: 0 };
+    }
+    const activeCloudIds = new Set(
+      firestoreSubjectsRef.current.filter((s) => !s.isDeleted).map((s) => s.id)
+    );
+    const localUnsynced = readLocalCustomSubjects().filter(
+      (loc) => !loc.isDeleted && !activeCloudIds.has(loc.id)
+    );
+    if (localUnsynced.length === 0) {
+      if (!silentIfEmpty) {
+        setSubjectLoadNotice('Tous vos sujets enseignants sont déjà synchronisés dans le Cloud (PC, téléphone & élèves).');
+        setTimeout(() => setSubjectLoadNotice(null), 5000);
+      }
+      setCloudSyncWarning(null);
+      return { synced: 0, failed: 0 };
+    }
+
+    setIsSyncingLocalToCloud(true);
+    let synced = 0;
+    let failed = 0;
+    let lastError = '';
+
+    for (const item of localUnsynced) {
+      try {
+        const ok = await saveTeacherSubjectToFirestore(item);
+        if (ok) {
+          synced += 1;
+        } else {
+          failed += 1;
+        }
+      } catch (syncErr: any) {
+        failed += 1;
+        lastError = syncErr?.message || 'Erreur de synchronisation Firestore';
+        console.warn('Synchronisation sujet local vers Cloud échouée:', syncErr);
+      }
+    }
+
+    setIsSyncingLocalToCloud(false);
+    refreshCloudSyncStatus();
+
+    if (failed > 0) {
+      setCloudSyncWarning(
+        `Impossible de synchroniser ${failed} sujet(s) vers le Cloud Firestore. Vérifiez votre connexion Internet puis réessayez.`
+      );
+    } else if (synced > 0) {
+      setCloudSyncWarning(null);
+      setSubjectLoadNotice(
+        `${synced} sujet(s) local(aux) synchronisé(s) définitivement dans le Cloud : visibles sur téléphone, PC et pour tous les élèves !`
+      );
+      setTimeout(() => setSubjectLoadNotice(null), 6000);
+    }
+    return { synced, failed, lastError };
+  };
 
   // Synchronisation des sujets déposés/modifiés par l'enseignant depuis le serveur Express (backup)
   const fetchServerSubjects = async () => {
@@ -838,6 +921,7 @@ export default function App() {
           sessionStorage.setItem('akhawayn_teacher_auth', 'true');
         } catch {}
         setIsTeacherAuthenticated(true);
+        void syncUnsyncedLocalSubjectsToCloud(true);
       }
     });
 
@@ -980,6 +1064,7 @@ export default function App() {
   const handleGoogleTeacherSignIn = async (openModalAfter = true) => {
     setTeacherAuthLoading(true);
     setTeacherAuthError('');
+    setTeacherFormError('');
     const result = await signInTeacherWithGoogle();
     setTeacherAuthLoading(false);
 
@@ -991,31 +1076,32 @@ export default function App() {
       setShowTeacherAuthModal(false);
       setTeacherInputKey('');
       setTeacherAuthError('');
+      setCloudSyncWarning(null);
 
-      // Synchroniser automatiquement vers Firestore d'éventuels sujets déposés localement avant la connexion Google
-      const localUnsynced = readLocalCustomSubjects().filter(
-        (loc) =>
-          !loc.isDeleted &&
-          !firestoreSubjectsRef.current.some((fsItem) => fsItem.id === loc.id && !fsItem.isDeleted)
-      );
-      for (const item of localUnsynced) {
-        try {
-          await saveTeacherSubjectToFirestore(item);
-        } catch (syncErr) {
-          console.warn('Synchronisation sujet local vers Cloud ignorée:', syncErr);
-        }
-      }
+      // Synchroniser automatiquement vers Firestore tous les sujets déposés localement avant la connexion Google
+      const syncStats = await syncUnsyncedLocalSubjectsToCloud(true);
 
       if (openModalAfter) {
         setShowTeacherModal(true);
       }
-      setSubjectLoadNotice(
-        `Session Enseignant Cloud activée (${TEACHER_ADMIN_EMAIL}) : vos sujets sont enregistrés définitivement pour tous les élèves.`
-      );
-      setTimeout(() => setSubjectLoadNotice(null), 5000);
+      if (syncStats.synced === 0 && syncStats.failed === 0) {
+        setSubjectLoadNotice(
+          `Session Enseignant Cloud activée (${TEACHER_ADMIN_EMAIL}) : vos sujets sont enregistrés définitivement sur PC, téléphone et pour tous les élèves.`
+        );
+        setTimeout(() => setSubjectLoadNotice(null), 5500);
+      }
     } else if (result.message) {
       setTeacherAuthError(result.message);
       setTeacherFormError(result.message);
+      setCloudSyncWarning(result.message);
+    }
+  };
+
+  const handleSyncNowToCloud = async () => {
+    if (isFirebaseTeacherAdmin(auth.currentUser)) {
+      await syncUnsyncedLocalSubjectsToCloud(false);
+    } else {
+      await handleGoogleTeacherSignIn(false);
     }
   };
 
@@ -1114,16 +1200,17 @@ export default function App() {
 
     // 4. Sauvegarde Cloud permanente dans Firebase Firestore (si connecté avec le compte Google enseignant)
     let savedToCloud = false;
+    let cloudErrorMsg = '';
     if (isFirebaseTeacherAdmin(auth.currentUser)) {
       try {
         savedToCloud = await saveTeacherSubjectToFirestore(updatedSub);
-      } catch (cloudErr) {
+      } catch (cloudErr: any) {
         console.error('Erreur sauvegarde Firestore:', cloudErr);
+        cloudErrorMsg = cloudErr?.message || 'Échec de l’écriture dans Firebase Firestore.';
       }
     }
 
     // 5. Envoi complémentaire au serveur Express (si disponible)
-    let savedToServer = false;
     try {
       const resp = await fetch('/api/teacher-subjects', {
         method: 'POST',
@@ -1132,7 +1219,6 @@ export default function App() {
         body: JSON.stringify(updatedSub),
       });
       if (resp.ok) {
-        savedToServer = true;
         const data = await resp.json();
         if (data && Array.isArray(data.subjects)) {
           serverSubjectsRef.current = data.subjects;
@@ -1144,8 +1230,6 @@ export default function App() {
 
     rebuildMergedSubjects();
     setIsSavingTeacherSubject(false);
-    setTeacherFormSuccess(true);
-    setTeacherFormError('');
 
     // Ouvrir automatiquement la bibliothèque et rendre le sujet immédiatement visible
     setShowLibrary(true);
@@ -1159,19 +1243,37 @@ export default function App() {
     }
 
     const actionLabel = isEditMode ? 'modifié' : 'déposé';
-    const noticeMsg = savedToCloud
-      ? `Sujet officiel « ${updatedSub.titre} » ${actionLabel} et enregistré définitivement dans la base Cloud pour tous les candidats !`
-      : savedToServer
-      ? `Sujet « ${updatedSub.titre} » ${actionLabel} et sauvegardé dans votre navigateur et sur le serveur. Connectez votre compte Google dans l'Espace Enseignant pour la sauvegarde Cloud permanente multi-appareils.`
-      : `Sujet « ${updatedSub.titre} » ${actionLabel} et sauvegardé sur cet appareil. Connectez votre compte Google dans l'Espace Enseignant pour le partager définitivement sur tous les appareils.`;
 
-    setTimeout(() => {
-      setShowTeacherModal(false);
+    if (savedToCloud) {
+      setTeacherFormSuccess(true);
+      setTeacherFormError('');
+      setCloudSyncWarning(null);
+      setTimeout(() => {
+        setShowTeacherModal(false);
+        setTeacherFormSuccess(false);
+        setSubjectLoadNotice(
+          `Sujet officiel « ${updatedSub.titre} » ${actionLabel} et enregistré définitivement dans le Cloud (visible sur PC, téléphone et pour tous les élèves) !`
+        );
+        setTimeout(() => setSubjectLoadNotice(null), 6000);
+        setEditingSubjectId(null);
+      }, 900);
+    } else if (cloudErrorMsg) {
       setTeacherFormSuccess(false);
-      setSubjectLoadNotice(noticeMsg);
-      setTimeout(() => setSubjectLoadNotice(null), 6000);
-      setEditingSubjectId(null);
-    }, 900);
+      const errText = `Le sujet a été conservé sur cet ordinateur, mais l'enregistrement Cloud Firestore a échoué. Cliquez sur « Synchroniser vers le Cloud » pour réessayer.`;
+      setTeacherFormError(errText);
+      setCloudSyncWarning(errText);
+    } else {
+      setTeacherFormSuccess(true);
+      setTeacherFormError('');
+      setCloudSyncWarning(
+        `Sujet « ${updatedSub.titre} » enregistré uniquement sur cet ordinateur (mode clé locale). Pour qu'il ne disparaisse PAS sur votre téléphone ni chez vos élèves, cliquez sur « Synchroniser vers le Cloud (Google) ».`
+      );
+      setTimeout(() => {
+        setShowTeacherModal(false);
+        setTeacherFormSuccess(false);
+        setEditingSubjectId(null);
+      }, 1100);
+    }
   };
 
   const handleDeleteCustomSubject = async (id: string) => {
@@ -5427,6 +5529,37 @@ export default function App() {
             </div>
           )}
 
+          {/* Alerte persistante si des sujets déposés sur cet ordinateur ne sont pas encore dans le Cloud (téléphone & élèves) */}
+          {(localUnsyncedCount > 0 || cloudSyncWarning) && (
+            <div className="mt-3 py-2.5 px-3.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-100 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                <span className="leading-snug">
+                  {cloudSyncWarning
+                    ? cloudSyncWarning
+                    : `${localUnsyncedCount} sujet(s) déposé(s) uniquement sur cet appareil (non synchronisé(s) dans le Cloud). Connectez Google (${TEACHER_ADMIN_EMAIL}) pour qu'ils apparaissent définitivement sur votre téléphone et chez tous vos élèves.`}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={teacherAuthLoading || isSyncingLocalToCloud}
+                onClick={handleSyncNowToCloud}
+                className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-bold text-xs whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-sm"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingLocalToCloud ? 'animate-spin' : ''}`} />
+                <span>
+                  {teacherAuthLoading
+                    ? 'Connexion Google...'
+                    : isSyncingLocalToCloud
+                    ? 'Synchronisation...'
+                    : isFirebaseAdmin
+                    ? 'Synchroniser vers le Cloud'
+                    : 'Synchroniser vers le Cloud (Google)'}
+                </span>
+              </button>
+            </div>
+          )}
+
           {/* VOLET DÉROULANT DE LA BIBLIOTHÈQUE */}
           {showLibrary && (
             <div className="mt-4 pt-4 border-t border-white/15 animate-fade-in">
@@ -5520,6 +5653,26 @@ export default function App() {
                                 🎓 Déposé Enseignant
                               </span>
                             ) : null}
+
+                            {item.sourceEnseignant && cloudSyncedIds.has(item.id) && isTeacherAuthenticated && (
+                              <span
+                                className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-300"
+                                title="Enregistré définitivement dans le Cloud Firestore (visible sur téléphone, PC et pour tous les élèves)"
+                              >
+                                ☁️ Cloud
+                              </span>
+                            )}
+
+                            {item.sourceEnseignant &&
+                              !cloudSyncedIds.has(item.id) &&
+                              readLocalCustomSubjects().some((loc) => loc.id === item.id && !loc.isDeleted) && (
+                                <span
+                                  className="text-[10px] font-extrabold text-red-800 bg-red-50 px-2 py-0.5 rounded-full border border-red-300"
+                                  title="Ce sujet est uniquement dans ce navigateur et absent sur téléphone. Cliquez sur « Synchroniser vers le Cloud »."
+                                >
+                                  ⚠️ Local (PC uniquement)
+                                </span>
+                              )}
 
                             {/* Commandes Enseignant Exclusives (Strictement masquées pour les candidats) */}
                             {isTeacherAuthenticated && (
@@ -7036,27 +7189,35 @@ export default function App() {
             </div>
 
             {/* Bannière de session enseignant active avec statut Cloud Firestore */}
-            <div className="bg-amber-50/90 px-5 py-2.5 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+            <div
+              className={`px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${
+                isFirebaseAdmin
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className={`w-2 h-2 rounded-full ${
-                    isFirebaseAdmin ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                    isFirebaseAdmin ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'
                   }`}
                 ></span>
                 {isFirebaseAdmin ? (
                   <span>
-                    Base Cloud Firestore active : <strong>{firebaseUser?.email}</strong>
+                    <strong>Cloud Firestore actif ({firebaseUser?.email}) :</strong> sauvegarde permanente sur PC, téléphone et pour tous les élèves.
                   </span>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
-                    <span>Mode local / clé active</span>
+                    <span>
+                      <strong>⚠️ Mode local uniquement :</strong> sans connexion Google, le sujet ne restera pas sur votre téléphone après redémarrage du serveur.
+                    </span>
                     <button
                       type="button"
                       disabled={teacherAuthLoading}
                       onClick={() => handleGoogleTeacherSignIn(false)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-[11px] font-bold transition cursor-pointer shadow-xs"
                     >
-                      {teacherAuthLoading ? 'Connexion...' : 'Activer la sauvegarde Cloud (Google)'}
+                      {teacherAuthLoading ? 'Connexion Google...' : 'Activer la sauvegarde Cloud (Google)'}
                     </button>
                   </div>
                 )}
@@ -7081,16 +7242,24 @@ export default function App() {
               )}
 
               {teacherFormSuccess && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <div
+                  className={`p-3 border text-xs rounded-xl flex items-center gap-2 ${
+                    isFirebaseAdmin
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-amber-50 border-amber-300 text-amber-900'
+                  }`}
+                >
+                  {isFirebaseAdmin ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  )}
                   <span>
                     {isFirebaseAdmin
                       ? editingSubjectId
-                        ? 'Modifications enregistrées définitivement dans la base Cloud pour tous les candidats !'
-                        : 'Sujet enregistré définitivement dans la base Cloud pour tous les candidats !'
-                      : editingSubjectId
-                      ? 'Modifications sauvegardées localement et synchronisées avec le serveur !'
-                      : 'Sujet sauvegardé localement et synchronisé avec le serveur !'}
+                        ? 'Modifications enregistrées définitivement dans la base Cloud (PC, téléphone & élèves) !'
+                        : 'Sujet enregistré définitivement dans la base Cloud (PC, téléphone & élèves) !'
+                      : 'Sujet sauvegardé sur cet ordinateur uniquement. Cliquez sur « Activer la sauvegarde Cloud (Google) » pour le rendre permanent sur votre téléphone et pour tous les élèves.'}
                   </span>
                 </div>
               )}
