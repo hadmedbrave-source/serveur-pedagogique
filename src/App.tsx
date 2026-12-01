@@ -3599,7 +3599,14 @@ export default function App() {
       return s;
     };
 
-    const normCleaned = splitAtDevelopment(cleaned);
+    const cleanedPlainLen = cleaned.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().length;
+    const originalPlainLen = (originalText || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().length;
+    const safeSource =
+      cleaned && originalPlainLen > 0 && cleanedPlainLen >= originalPlainLen * 0.72
+        ? cleaned
+        : '';
+
+    const normCleaned = splitAtDevelopment(safeSource);
     const normOriginal = splitAtDevelopment(originalText);
 
     if (!normCleaned) {
@@ -3611,7 +3618,7 @@ export default function App() {
     const pMatches = normCleaned.match(/<p[\s>][\s\S]*?<\/p>/gi);
     if (pMatches && pMatches.length > 1) {
       return pMatches.map(p => {
-        const inner = p.replace(/^<p[\s>]*>/i, '').replace(/<\/p>$/i, '').trim();
+        const inner = p.replace(/^<p[^>]*>/i, '').replace(/<\/p>$/i, '').trim();
         return `<p style="text-indent: 2.25rem; margin-bottom: 1.25rem; line-height: 2.1;">${applyHighlights(inner)}</p>`;
       }).join('\n\n');
     }
@@ -3620,7 +3627,7 @@ export default function App() {
     const rawParas = (normCleaned || normOriginal).split(/\n\s*\n/).filter(p => p.trim());
     if (rawParas.length > 1) {
       return rawParas.map(p => {
-        let trimmed = p.trim().replace(/^<p[\s>]*>/i, '').replace(/<\/p>$/i, '').trim();
+        let trimmed = p.trim().replace(/^<p[^>]*>/i, '').replace(/<\/p>$/i, '').trim();
         return `<p style="text-indent: 2.25rem; margin-bottom: 1.25rem; line-height: 2.1;">${applyHighlights(trimmed.replace(/\n/g, '<br/>'))}</p>`;
       }).join('\n\n');
     }
