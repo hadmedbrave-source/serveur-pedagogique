@@ -756,11 +756,23 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     return `Dans notre société actuelle`;
   }, [selectedOeuvre]);
 
-  // État des 2 variantes de reformulation
+  // État des variantes de reformulation (3 séries de 2 variantes = 6 choix par étape)
   const [showReformulations, setShowReformulations] = useState<boolean>(false);
   const [reformulationStep, setReformulationStep] = useState<EtapeId | null>(null);
+  const [reformulationBatch, setReformulationBatch] = useState<number>(0);
   const [varianteA, setVarianteA] = useState('');
   const [varianteB, setVarianteB] = useState('');
+  const [varianteMeta, setVarianteMeta] = useState<{
+    titleA: string;
+    descA: string;
+    titleB: string;
+    descB: string;
+  }>({
+    titleA: 'Variante 1 : « Clarté & Simplicité Directe »',
+    descA: 'Style limpide, argument direct et bien expliqué, vocabulaire simple et fort.',
+    titleB: 'Variante 2 : « Style Fluide & Équilibré »',
+    descB: 'Formulation claire, fluide et bien structurée, sans lourdeur inutile.',
+  });
   const [selectedVariante, setSelectedVariante] = useState<'A' | 'B' | null>(null);
 
   // Notification toast
@@ -786,6 +798,287 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Banque de 5 reformulations riches et naturelles pour chacune des 4 étapes de l'Introduction
+  const [introChoiceIdx, setIntroChoiceIdx] = useState<{
+    accroche: number;
+    theses: number;
+    problematique: number;
+    plan: number;
+  }>({ accroche: 0, theses: 0, problematique: 0, plan: 0 });
+
+  const [openIntroBank, setOpenIntroBank] = useState<
+    'accroche' | 'theses' | 'problematique' | 'plan' | null
+  >(null);
+
+  const introBanks = useMemo(() => {
+    const isIngratitude =
+      subjectAnalysis.themeName.includes('ingratitude') ||
+      sujet.toLowerCase().includes('abdelkader') ||
+      sujet.toLowerCase().includes('moulay larbi');
+    const t1 = cleanThesisClause(subjectAnalysis.these1);
+    const t2 = cleanThesisClause(subjectAnalysis.these2);
+    const qDial = subjectAnalysis.questionCentrale;
+    const qSimple = currentQuestionSimple;
+
+    const accroche = isGeneralSociety
+      ? [
+          {
+            label: 'Constat actuel',
+            text: `De nos jours, la question liée ${contractPreposition('à', subjectAnalysis.themeName)} concerne tout le monde dans la vie quotidienne.`,
+          },
+          {
+            label: 'Débat de société',
+            text: `Dans notre société actuelle, le sujet ${contractPreposition('de', subjectAnalysis.themeName)} revient souvent dans les discussions et ne laisse personne indifférent.`,
+          },
+          {
+            label: 'Évolution moderne',
+            text: `Aujourd'hui plus que jamais, les transformations de notre mode de vie remettent au premier plan la question ${contractPreposition('de', subjectAnalysis.themeName)}.`,
+          },
+          {
+            label: 'Expérience humaine',
+            text: `Chacun d'entre nous, à un moment ou à un autre de sa vie, est confronté ${contractPreposition('à', subjectAnalysis.themeName)} et doit faire un choix réfléchi.`,
+          },
+          {
+            label: 'Vie en communauté',
+            text: `Au cœur des relations humaines et de la vie en société, ${subjectAnalysis.themeName} occupe une place essentielle qui soulève de nombreuses interrogations.`,
+          },
+        ]
+      : isIngratitude && selectedOeuvre === 'La Boîte à Merveilles'
+      ? [
+          {
+            label: 'Immersion littéraire',
+            text: `Quand on plonge dans la lecture de La Boîte à Merveilles d'Ahmed Sefrioui, on découvre combien la solidarité compte dans la société, même si la générosité se heurte parfois à l'ingratitude.`,
+          },
+          {
+            label: 'Lien œuvre & quotidien',
+            text: `Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui, comme dans la vie de tous les jours, la bonté et l'entraide sont des valeurs essentielles, même lorsqu'elles sont mal récompensées, comme le montre l'histoire de Moulay Larbi et d'Abdelkader.`,
+          },
+          {
+            label: 'Constat moral & humain',
+            text: `Dans la vie en société, aider son prochain est une qualité noble ; pourtant, la trahison de certaines personnes ingrates, à l'image d'Abdelkader envers son patron Moulay Larbi dans La Boîte à Merveilles, met cette générosité à rude épreuve.`,
+          },
+          {
+            label: 'Entrée par le récit',
+            text: `À travers le récit d'Ahmed Sefrioui dans La Boîte à Merveilles, le lecteur est touché par des gestes d'entraide sincères, mais aussi choqué par l'ingratitude de ceux qui trahissent la main qui les a aidés.`,
+          },
+          {
+            label: 'Généralité puis œuvre',
+            text: `La générosité et la solidarité font partie des valeurs qui unissent les hommes ; cependant, comme le rappelle la mésaventure de Moulay Larbi dans La Boîte à Merveilles, faire le bien n'est pas toujours récompensé à sa juste valeur.`,
+          },
+        ]
+      : [
+          {
+            label: 'Immersion littéraire',
+            text: `Quand on plonge dans la lecture de ${oeuvreReadingLabel}, on remarque vite que ${subjectAnalysis.themeName} tient une place importante dans la vie des personnages comme dans notre société.`,
+          },
+          {
+            label: 'Lien œuvre & quotidien',
+            text: `Dans ${oeuvreFullLabel}, comme dans la vie de tous les jours, ${subjectAnalysis.themeName} occupe une place essentielle dans les relations humaines.`,
+          },
+          {
+            label: 'Observation humaine',
+            text: `À travers les événements marquants de ${oeuvreReadingLabel}, l'auteur nous invite à réfléchir sur ${subjectAnalysis.themeName}, une réalité toujours présente aujourd'hui.`,
+          },
+          {
+            label: 'Mise en perspective',
+            text: `Depuis toujours, ${subjectAnalysis.themeName} suscite de vives réactions, aussi bien dans notre quotidien que dans des œuvres célèbres comme ${oeuvreReadingLabel}.`,
+          },
+          {
+            label: 'Entrée thématique',
+            text: `S'intéresser ${contractPreposition('à', subjectAnalysis.themeName)} permet de mieux comprendre les choix et les épreuves des personnages de ${oeuvreReadingLabel}, tout en éclairant notre propre époque.`,
+          },
+        ];
+
+    const theses =
+      selectedPlan === 'DIALECTIQUE'
+        ? [
+            {
+              label: 'Opposition classique',
+              text: `Si certains soutiennent avec conviction que ${t1}, d'autres estiment au contraire que ${t2}.`,
+            },
+            {
+              label: 'Formule équilibrée',
+              text: `Tandis qu'une partie de l'opinion défend l'idée que ${t1}, d'autres personnes pensent plutôt que ${t2}.`,
+            },
+            {
+              label: 'Contraste direct',
+              text: `En effet, beaucoup de gens affirment que ${t1} ; pourtant, d'autres soulignent que ${t2}.`,
+            },
+            {
+              label: 'Débat partagé',
+              text: `Ce sujet divise les avis : pour les uns, il est évident que ${t1}, alors que pour les autres, il faut reconnaître que ${t2}.`,
+            },
+            {
+              label: 'Nuance fluide',
+              text: `Alors que plusieurs personnes restent persuadées que ${t1}, un autre point de vue rappelle que ${t2}.`,
+            },
+          ]
+        : [
+            {
+              label: 'Position claire',
+              text: `Pour ma part, je soutiens fermement que ${currentSimpleAvis}.`,
+            },
+            {
+              label: 'Avis personnel',
+              text: `À mon avis, il est évident que ${currentSimpleAvis}.`,
+            },
+            {
+              label: 'Conviction assumée',
+              text: `Personnellement, je partage pleinement l'idée que ${currentSimpleAvis}.`,
+            },
+            {
+              label: 'Prise de position directe',
+              text: `En ce qui me concerne, je suis convaincu que ${currentSimpleAvis}.`,
+            },
+            {
+              label: 'Affirmation réfléchie',
+              text: `Face à cette question, mon point de vue est clair : je pense que ${currentSimpleAvis}.`,
+            },
+          ];
+
+    const problematique =
+      selectedPlan === 'DIALECTIQUE'
+        ? [
+            {
+              label: 'Question directe',
+              text: `Dès lors, ${qDial} ?`,
+            },
+            {
+              label: 'Face au débat',
+              text: `Face à ces deux points de vue, ${qDial} ?`,
+            },
+            {
+              label: 'Interrogation réfléchie',
+              text: `On est donc en droit de se demander : ${qDial} ?`,
+            },
+            {
+              label: 'Alternative nuancée',
+              text: `Dans quelle mesure faut-il donner raison aux premiers ou tenir compte des réserves des seconds ?`,
+            },
+            {
+              label: 'Recherche d\'équilibre',
+              text: `Dès lors, comment trouver un juste équilibre face à cette question sans tomber dans l'excès ?`,
+            },
+          ]
+        : [
+            {
+              label: 'Question directe',
+              text: `Dès lors, ${qSimple} ?`,
+            },
+            {
+              label: 'Justifier son choix',
+              text: `Pour quelles raisons cette position paraît-elle la plus juste et la plus raisonnable ?`,
+            },
+            {
+              label: 'Formule fluide',
+              text: `On peut alors se demander : ${qSimple} ?`,
+            },
+            {
+              label: 'Appui argumentatif',
+              text: `Sur quels arguments solides et quels exemples précis peut-on s'appuyer pour défendre ce point de vue ?`,
+            },
+            {
+              label: 'Explication concrète',
+              text: `Comment expliquer que ce choix s'impose avec autant de clarté dans notre vie quotidienne ?`,
+            },
+          ];
+
+    const plan =
+      selectedPlan === 'DIALECTIQUE'
+        ? [
+            {
+              label: 'Annonce classique',
+              text: `Dans un premier temps, nous présenterons les arguments qui défendent cette idée, avant d'examiner dans un second temps les limites et les nuances qu'elle soulève.`,
+            },
+            {
+              label: 'Annonce équilibrée',
+              text: `Pour répondre à cette question, nous verrons d'abord les raisons qui justifient le premier point de vue, puis nous analyserons les arguments qui invitent à la prudence.`,
+            },
+            {
+              label: 'Annonce en 3 étapes',
+              text: `Nous étudierons dans une première partie les avantages de cette attitude, avant de montrer dans une seconde partie ses risques et ses limites, pour dégager enfin un avis personnel équilibré.`,
+            },
+            {
+              label: 'Annonce simple & fluide',
+              text: `Après avoir exposé les arguments favorables à cette position, nous nous intéresserons aux contre-arguments afin de proposer une réflexion juste.`,
+            },
+            {
+              label: 'Annonce soignée',
+              text: `C'est ce que nous allons analyser en examinant d'abord les partisans de cette idée, puis les réserves qu'elle suscite, avant de formuler notre propre point de vue.`,
+            },
+          ]
+        : [
+            {
+              label: 'Annonce des 2 axes',
+              text: `Dans un premier temps, nous montrerons que ${currentArg1Simple}, avant d'expliquer dans un second temps que ${currentArg2Simple}.`,
+            },
+            {
+              label: 'Annonce fluide',
+              text: `Pour défendre ce point de vue, nous développerons d'abord le fait que ${currentArg1Simple}, puis nous verrons pourquoi ${currentArg2Simple}.`,
+            },
+            {
+              label: 'Annonce structurée',
+              text: `Nous justifierons cette position à travers deux arguments essentiels : d'une part le fait que ${currentArg1Simple}, et d'autre part l'idée que ${currentArg2Simple}.`,
+            },
+            {
+              label: 'Annonce générale claire',
+              text: `Pour répondre à cette question, nous présenterons les principales raisons qui confirment notre avis, en nous appuyant sur des arguments clairs et des exemples précis.`,
+            },
+            {
+              label: 'Annonce personnelle',
+              text: `Dans les lignes qui suivent, j'expliquerai d'abord pourquoi ${currentArg1Simple}, avant de montrer que ${currentArg2Simple}.`,
+            },
+          ];
+
+    return { accroche, theses, problematique, plan };
+  }, [
+    isGeneralSociety,
+    selectedOeuvre,
+    selectedPlan,
+    subjectAnalysis,
+    sujet,
+    oeuvreReadingLabel,
+    oeuvreFullLabel,
+    currentSimpleAvis,
+    currentQuestionSimple,
+    currentArg1Simple,
+    currentArg2Simple,
+  ]);
+
+  const applyIntroBankChoice = (
+    field: 'accroche' | 'theses' | 'problematique' | 'plan',
+    index: number
+  ) => {
+    const items = introBanks[field];
+    const safeIdx = ((index % items.length) + items.length) % items.length;
+    const chosen = items[safeIdx];
+    setIntroChoiceIdx((prev) => ({ ...prev, [field]: safeIdx }));
+    if (field === 'accroche') setIntroAccroche(chosen.text + ' ');
+    else if (field === 'theses') setIntroTheses(chosen.text + ' ');
+    else if (field === 'problematique') setIntroProblematique(chosen.text + ' ');
+    else if (field === 'plan') setIntroAnnoncePlan(chosen.text);
+  };
+
+  const cycleIntroBankChoice = (
+    field: 'accroche' | 'theses' | 'problematique' | 'plan'
+  ) => {
+    const currentValue =
+      field === 'accroche'
+        ? introAccroche.trim()
+        : field === 'theses'
+        ? introTheses.trim()
+        : field === 'problematique'
+        ? introProblematique.trim()
+        : introAnnoncePlan.trim();
+    const items = introBanks[field];
+    const currentIdx = items.findIndex((item) => item.text.trim() === currentValue);
+    const nextIdx =
+      currentIdx >= 0
+        ? (currentIdx + 1) % items.length
+        : (introChoiceIdx[field] + 1) % items.length;
+    applyIntroBankChoice(field, nextIdx);
+  };
 
   // 1. Détection dynamique des exemples adaptés à l'argument du candidat pour l'Axe 1
   const matchingAxe1 = useMemo(() => {
@@ -838,6 +1131,298 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       selectedStance
     );
   }, [subjectAnalysis.themeName, selectedOeuvre, selectedPlan, selectedStance]);
+
+  // Banque de 5 reformulations claires et naturelles pour le Développement (Axe 1, Axe 2) et la Conclusion
+  type DevConclField = 'dev1Arg' | 'dev1Exp' | 'dev2Arg' | 'dev2Exp' | 'conclPvd' | 'conclOuv';
+
+  const [devConclChoiceIdx, setDevConclChoiceIdx] = useState<Record<DevConclField, number>>({
+    dev1Arg: 0,
+    dev1Exp: 0,
+    dev2Arg: 0,
+    dev2Exp: 0,
+    conclPvd: 0,
+    conclOuv: 0,
+  });
+
+  const [openDevConclBank, setOpenDevConclBank] = useState<DevConclField | null>(null);
+
+  const devConclBanks = useMemo(() => {
+    const stripLeadConn = (text: string) =>
+      text
+        .trim()
+        .replace(/^(d['’]une part|d['’]autre part|en premier lieu|en second lieu|cependant|en revanche|néanmoins|toutefois|par ailleurs|de plus)[,\s]*/i, '')
+        .trim();
+
+    const lowerFirstSafe = (text: string) => {
+      const t = text.trim();
+      if (!t) return t;
+      if (/^(Sidi|Moulay|Lalla|Maâlem|Rahma|Zineb|Driss|Abdelkader|Antigone|Créon|Ismène|Hémon|Victor|Ahmed|Jean|La Boîte|Le Dernier)\b/.test(t)) {
+        return t;
+      }
+      return t.charAt(0).toLowerCase() + t.slice(1);
+    };
+
+    const ensurePeriod = (text: string) => {
+      const t = text.trim();
+      if (!t) return t;
+      return /[.!?]$/.test(t) ? t : `${t}.`;
+    };
+
+    const stripEnEffet = (text: string) =>
+      lowerFirstSafe(
+        text
+          .trim()
+          .replace(/^(en effet|car|parce que|c['’]est pourquoi|ainsi)[,\s]*/i, '')
+          .trim()
+      );
+
+    const baseArg1 = cleanThesisClause(
+      selectedPlan === 'DIALECTIQUE' ? subjectAnalysis.these1 : currentArg1Simple
+    );
+    const baseArg2 = cleanThesisClause(
+      selectedPlan === 'DIALECTIQUE' ? subjectAnalysis.these2 : currentArg2Simple
+    );
+    const coreExp1 = ensurePeriod(
+      stripEnEffet(
+        selectedPlan === 'DIALECTIQUE'
+          ? subjectAnalysis.these1Explication
+          : currentArg1SimpleExplication
+      )
+    );
+    const coreExp2 = ensurePeriod(
+      stripEnEffet(
+        selectedPlan === 'DIALECTIQUE'
+          ? subjectAnalysis.these2Explication
+          : currentArg2SimpleExplication
+      )
+    );
+
+    const m1a = modelArgsAxe1[0]?.argumentClair ? ensurePeriod(lowerFirstSafe(stripLeadConn(modelArgsAxe1[0].argumentClair))) : '';
+    const m1b = modelArgsAxe1[1]?.argumentClair ? ensurePeriod(lowerFirstSafe(stripLeadConn(modelArgsAxe1[1].argumentClair))) : '';
+    const m1ExpA = modelArgsAxe1[0]?.explicationSimple ? ensurePeriod(modelArgsAxe1[0].explicationSimple) : '';
+    const m1ExpB = modelArgsAxe1[1]?.explicationSimple ? ensurePeriod(modelArgsAxe1[1].explicationSimple) : '';
+
+    const m2a = modelArgsAxe2[0]?.argumentClair ? ensurePeriod(lowerFirstSafe(stripLeadConn(modelArgsAxe2[0].argumentClair))) : '';
+    const m2b = modelArgsAxe2[1]?.argumentClair ? ensurePeriod(lowerFirstSafe(stripLeadConn(modelArgsAxe2[1].argumentClair))) : '';
+    const m2ExpA = modelArgsAxe2[0]?.explicationSimple ? ensurePeriod(modelArgsAxe2[0].explicationSimple) : '';
+    const m2ExpB = modelArgsAxe2[1]?.explicationSimple ? ensurePeriod(modelArgsAxe2[1].explicationSimple) : '';
+
+    const dev1Arg = [
+      { label: 'Formule directe', text: `il est clair que ${baseArg1}.` },
+      { label: 'Constat évident', text: `on constate facilement que ${baseArg1}.` },
+      {
+        label: modelArgsAxe1[0]?.titreCourt || 'Argument principal',
+        text: m1a || `il faut rappeler avant tout que ${baseArg1}.`,
+      },
+      {
+        label: modelArgsAxe1[1]?.titreCourt || 'Angle complémentaire',
+        text: m1b || `cette idée se comprend bien, car ${baseArg1}.`,
+      },
+      { label: 'Formule nuancée', text: `de nombreuses personnes reconnaissent que ${baseArg1}.` },
+    ];
+
+    const dev1Exp = [
+      { label: 'Avec « En effet »', text: `En effet, ${coreExp1}` },
+      { label: 'Cause claire', text: `Cela s'explique facilement, car ${coreExp1}` },
+      { label: 'Reformulation simple', text: `Autrement dit, ${coreExp1}` },
+      {
+        label: 'Explication détaillée 1',
+        text:
+          m1ExpA && m1ExpA.toLowerCase() !== `en effet, ${coreExp1}`.toLowerCase()
+            ? m1ExpA
+            : `C'est pourquoi cette valeur reste indispensable pour préserver le respect et la confiance entre les gens.`,
+      },
+      {
+        label: 'Explication détaillée 2',
+        text:
+          m1ExpB && m1ExpB.toLowerCase() !== m1ExpA.toLowerCase()
+            ? m1ExpB
+            : `Ainsi, agir de cette manière contribue à rendre la vie en société plus juste et plus humaine.`,
+      },
+    ];
+
+    const dev2Arg =
+      selectedPlan === 'DIALECTIQUE'
+        ? [
+            { label: 'Nuance directe', text: `il faut aussi reconnaître que ${baseArg2}.` },
+            { label: 'Réalité concrète', text: `on ne peut pas ignorer que ${baseArg2}.` },
+            {
+              label: modelArgsAxe2[0]?.titreCourt || 'Contre-argument clé',
+              text: m2a || `l'expérience quotidienne montre bien que ${baseArg2}.`,
+            },
+            {
+              label: modelArgsAxe2[1]?.titreCourt || 'Autre limite',
+              text: m2b || `dans la pratique, il arrive souvent que ${baseArg2}.`,
+            },
+            { label: 'Prudence réaliste', text: `il convient de rester lucide, car ${baseArg2}.` },
+          ]
+        : [
+            { label: 'Renforcement direct', text: `il est également important de souligner que ${baseArg2}.` },
+            { label: 'Second constat', text: `on remarque aussi que ${baseArg2}.` },
+            {
+              label: modelArgsAxe2[0]?.titreCourt || '2ème argument clé',
+              text: m2a || `cette position se confirme d'autant plus que ${baseArg2}.`,
+            },
+            {
+              label: modelArgsAxe2[1]?.titreCourt || 'Preuve concrète',
+              text: m2b || `dans la vie de tous les jours, on voit clairement que ${baseArg2}.`,
+            },
+            { label: 'Confirmation solide', text: `cette réalité prouve encore une fois que ${baseArg2}.` },
+          ];
+
+    const dev2Exp = [
+      { label: 'Avec « En effet »', text: `En effet, ${coreExp2}` },
+      { label: 'Cause claire', text: `Cela se comprend aisément, car ${coreExp2}` },
+      { label: 'Reformulation simple', text: `Autrement dit, ${coreExp2}` },
+      {
+        label: 'Explication détaillée 1',
+        text:
+          m2ExpA && m2ExpA.toLowerCase() !== `en effet, ${coreExp2}`.toLowerCase()
+            ? m2ExpA
+            : `C'est pour cette raison qu'il faut tenir compte de la réalité concrète avant de porter un jugement.`,
+      },
+      {
+        label: 'Explication détaillée 2',
+        text:
+          m2ExpB && m2ExpB.toLowerCase() !== m2ExpA.toLowerCase()
+            ? m2ExpB
+            : `Par conséquent, négliger cet aspect risque de provoquer des déceptions ou des erreurs évitables.`,
+      },
+    ];
+
+    const baseSynth = cleanThesisClause(
+      subjectAnalysis.syntheseDialectique ||
+        'il faut trouver un juste équilibre entre générosité et prudence'
+    );
+    const baseFerme = cleanThesisClause(currentConclusionFerme || currentSimpleAvis);
+
+    const conclPvd =
+      selectedPlan === 'DIALECTIQUE'
+        ? [
+            {
+              label: 'Synthèse complète',
+              text: `la réflexion sur ${subjectAnalysis.themeName} montre que ces deux points de vue se complètent. Pour ma part, je pense que ${baseSynth}.`,
+            },
+            {
+              label: 'Avis personnel direct',
+              text: `je pense personnellement que ${baseSynth}.`,
+            },
+            {
+              label: 'Juste milieu',
+              text: `il faut éviter les excès : la solution la plus sage consiste à reconnaître que ${baseSynth}.`,
+            },
+            {
+              label: 'Bilan nuancé',
+              text: `même si chaque avis repose sur des arguments valables, j'estime que ${baseSynth}.`,
+            },
+            {
+              label: 'Formule concise',
+              text: `après avoir examiné les deux côtés du débat, il apparaît clairement que ${baseSynth}.`,
+            },
+          ]
+        : [
+            {
+              label: 'Confirmation ferme',
+              text: `les arguments présentés confirment clairement que ${baseFerme}.`,
+            },
+            {
+              label: 'Conviction personnelle',
+              text: `je reste pleinement convaincu que ${baseFerme}.`,
+            },
+            {
+              label: 'Bilan clair',
+              text: `il ne fait aucun doute que ${baseFerme}.`,
+            },
+            {
+              label: 'Synthèse des 2 axes',
+              text: `tout ce qui précède montre sans hésitation que ${baseFerme}.`,
+            },
+            {
+              label: 'Position assumée',
+              text: `mon point de vue reste ferme : je suis persuadé que ${baseFerme}.`,
+            },
+          ];
+
+    const rawOuv = (
+      subjectAnalysis.ouvertureDialectique ||
+      'comment transmettre ces valeurs essentielles aux jeunes générations ?'
+    ).trim();
+    const cleanOuv = rawOuv.endsWith('?') ? rawOuv : `${rawOuv.replace(/\.$/, '')} ?`;
+    const ouvLower = lowerFirstSafe(
+      cleanOuv.replace(/^(dès lors|ainsi|alors|on peut donc se demander)[,:\s]*/i, '')
+    );
+
+    const conclOuv = [
+      {
+        label: 'Question adaptée au sujet',
+        text: `Dès lors, ${ouvLower}`,
+      },
+      {
+        label: 'Rôle de l\'éducation',
+        text: `Dès lors, quel rôle la famille et l'école doivent-elles jouer pour transmettre ces valeurs aux jeunes générations ?`,
+      },
+      {
+        label: 'Société actuelle',
+        text: `Dans un monde qui change rapidement, comment préserver l'importance ${contractPreposition('de', subjectAnalysis.themeName)} dans notre vie quotidienne ?`,
+      },
+      {
+        label: 'Responsabilité individuelle',
+        text: `Chacun de nous ne devrait-il pas réfléchir à ses propres choix quotidiens pour construire une société plus juste et plus humaine ?`,
+      },
+      {
+        label: 'Regard vers l\'avenir',
+        text: `On peut alors se demander si les générations futures sauront garder le bon équilibre face à ce défi.`,
+      },
+    ];
+
+    return { dev1Arg, dev1Exp, dev2Arg, dev2Exp, conclPvd, conclOuv };
+  }, [
+    selectedPlan,
+    subjectAnalysis,
+    currentArg1Simple,
+    currentArg2Simple,
+    currentArg1SimpleExplication,
+    currentArg2SimpleExplication,
+    currentConclusionFerme,
+    currentSimpleAvis,
+    modelArgsAxe1,
+    modelArgsAxe2,
+  ]);
+
+  const applyDevConclBankChoice = (field: DevConclField, index: number) => {
+    const items = devConclBanks[field];
+    const safeIdx = ((index % items.length) + items.length) % items.length;
+    const chosen = items[safeIdx];
+    setDevConclChoiceIdx((prev) => ({ ...prev, [field]: safeIdx }));
+    if (field === 'dev1Arg') setDev1Argument(chosen.text);
+    else if (field === 'dev1Exp') setDev1Explication(chosen.text);
+    else if (field === 'dev2Arg') setDev2Argument(chosen.text);
+    else if (field === 'dev2Exp') setDev2Explication(chosen.text);
+    else if (field === 'conclPvd') setConclPointDeVue(chosen.text);
+    else if (field === 'conclOuv') setConclOuverture(chosen.text);
+  };
+
+  const cycleDevConclBankChoice = (field: DevConclField) => {
+    const currentValue =
+      field === 'dev1Arg'
+        ? dev1Argument.trim()
+        : field === 'dev1Exp'
+        ? dev1Explication.trim()
+        : field === 'dev2Arg'
+        ? dev2Argument.trim()
+        : field === 'dev2Exp'
+        ? dev2Explication.trim()
+        : field === 'conclPvd'
+        ? conclPointDeVue.trim()
+        : conclOuverture.trim();
+    const items = devConclBanks[field];
+    const currentIdx = items.findIndex((item) => item.text.trim() === currentValue);
+    const nextIdx =
+      currentIdx >= 0
+        ? (currentIdx + 1) % items.length
+        : (devConclChoiceIdx[field] + 1) % items.length;
+    applyDevConclBankChoice(field, nextIdx);
+  };
 
   // Insertion d'un modèle d'argument complet et clair en un clic
   const handleApplyModelArgument = (model: ModelArgument, axe: 1 | 2) => {
@@ -893,10 +1478,18 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     return parts.join(' ');
   };
 
-  // Génération des 2 variantes de reformulation 100% fidèles au sujet,
-  // avec des arguments clairs, bien expliqués et formulés dans un langage simple et fort.
-  const generateTwoVariants = (step: EtapeId) => {
+  // Génération de 3 séries de 2 variantes (6 reformulations complètes et naturelles par étape),
+  // 100% fidèles au sujet, à l'œuvre et au plan choisi.
+  const generateTwoVariants = (step: EtapeId, forcedBatch?: number) => {
+    const nextBatch =
+      typeof forcedBatch === 'number'
+        ? ((forcedBatch % 3) + 3) % 3
+        : showReformulations && reformulationStep === step
+        ? (reformulationBatch + 1) % 3
+        : 0;
+
     setReformulationStep(step);
+    setReformulationBatch(nextBatch);
     setShowReformulations(true);
     setSelectedVariante(null);
 
@@ -907,77 +1500,198 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     const t2Exp = subjectAnalysis.these2Explication;
     const qCentral = cleanQuestionSentence(subjectAnalysis.questionCentrale);
 
+    const stripLeadingDevIntro = (text: string) =>
+      text
+        .trim()
+        .replace(
+          /^(il est clair que|on constate facilement que|il faut rappeler avant tout que|de nombreuses personnes reconnaissent que|il faut aussi reconnaître que|il faut aussi souligner que|on ne peut pas ignorer que|il est également important de souligner que|on remarque aussi que|il convient de rester lucide,?\s*car|cette idée se comprend bien,?\s*car)\s+/i,
+          ''
+        )
+        .replace(/\.+$/, '')
+        .trim();
+
+    type VariantPair = {
+      titleA: string;
+      descA: string;
+      textA: string;
+      titleB: string;
+      descB: string;
+      textB: string;
+    };
+
+    let pairs: VariantPair[] = [];
+
     if (step === 'INTRO') {
       if (isGeneralSociety) {
-        // SUJET DE SOCIÉTÉ GÉNÉRAL : Introduction générale, souple, simple et fluide (JAMAIS de lien artificiel avec une œuvre)
         if (selectedPlan === 'DIALECTIQUE') {
-          setVarianteA(
-            `De nos jours, la question liée ${contractPreposition('à', theme)} suscite de nombreux avis dans notre société. Si certains pensent que ${t1}, d'autres estiment au contraire que ${t2}. Dès lors, ${qCentral} ?`
-          );
-          setVarianteB(
-            `Dans la vie de tous les jours, le sujet ${contractPreposition('de', theme)} partage souvent les gens. D'un côté, plusieurs personnes affirment que ${t1} ; d'un autre côté, certains soutiennent que ${t2}. On peut alors se demander : ${qCentral} ?`
-          );
+          pairs = [
+            {
+              titleA: 'Variante 1 : « Constat Actuel & Débat Clair »',
+              descA: 'Amorce directe liée à la vie quotidienne, opposition fluide et problématique nette.',
+              textA: `De nos jours, la question liée ${contractPreposition('à', theme)} suscite de nombreux avis dans notre société. Si certains pensent que ${t1}, d'autres estiment au contraire que ${t2}. Dès lors, ${qCentral} ?`,
+              titleB: 'Variante 2 : « Style Fluide & Naturel »',
+              descB: 'Formulation souple et équilibrée avec question centrale directe.',
+              textB: `Dans la vie de tous les jours, le sujet ${contractPreposition('de', theme)} partage souvent les gens. D'un côté, plusieurs personnes affirment que ${t1} ; d'un autre côté, certains soutiennent que ${t2}. On peut alors se demander : ${qCentral} ?`,
+            },
+            {
+              titleA: 'Variante 3 : « Évolution Sociale & Nuance »',
+              descA: 'Mise en contexte actuelle suivie d\'une confrontation équilibrée des deux avis.',
+              textA: `Aujourd'hui plus que jamais, les transformations de notre société remettent au premier plan la question ${contractPreposition('de', theme)}. Tandis qu'une partie de l'opinion défend l'idée que ${t1}, d'autres personnes pensent plutôt que ${t2}. Face à ces deux points de vue, ${qCentral} ?`,
+              titleB: 'Variante 4 : « Expérience Humaine & Question Ouverte »',
+              descB: 'Approche concrète qui implique le lecteur et prépare bien le plan dialectique.',
+              textB: `Chacun d'entre nous, à un moment de sa vie, est confronté ${contractPreposition('à', theme)}. Ce sujet divise les avis : pour les uns, il est évident que ${t1}, alors que pour les autres, il faut reconnaître que ${t2}. On est donc en droit de se demander : ${qCentral} ?`,
+            },
+            {
+              titleA: 'Variante 5 : « Vie en Communauté + Annonce du Plan »',
+              descA: 'Introduction complète avec annonce fluide des deux parties.',
+              textA: `Au cœur des relations humaines, ${theme} occupe une place essentielle qui soulève de nombreuses interrogations. Alors que beaucoup affirment que ${t1}, d'autres soulignent que ${t2}. Dès lors, ${qCentral} ? Dans un premier temps, nous présenterons les arguments favorables à cette idée, avant d'examiner ses limites.`,
+              titleB: 'Variante 6 : « Synthèse Moderne + Annonce Équilibrée »',
+              descB: 'Style soigné niveau 1ère Bac avec transition claire vers le développement.',
+              textB: `Dans notre société actuelle, la question ${contractPreposition('de', theme)} ne laisse personne indifférent. Si les premiers soutiennent avec conviction que ${t1}, les seconds rappellent au contraire que ${t2}. Comment trouver un juste équilibre face à ce débat ? C'est ce que nous analyserons à travers les deux points de vue.`,
+            },
+          ];
         } else {
           const avis = cleanThesisClause(currentSimpleAvis);
           const qSimple = cleanQuestionSentence(currentQuestionSimple);
-
-          setVarianteA(
-            `De nos jours, la question liée ${contractPreposition('à', theme)} concerne chacun d'entre nous dans la vie quotidienne. Pour ma part, je pense clairement que ${avis}. Dès lors, ${qSimple} ?`
-          );
-          setVarianteB(
-            `Dans notre société actuelle, le thème ${contractPreposition('de', theme)} revient souvent dans les discussions. En ce qui me concerne, je suis convaincu que ${avis}. Dès lors, ${qSimple} ?`
-          );
+          pairs = [
+            {
+              titleA: 'Variante 1 : « Constat & Prise de Position Directe »',
+              descA: 'Entrée claire dans le sujet avec une thèse personnelle assumée dès le départ.',
+              textA: `De nos jours, la question liée ${contractPreposition('à', theme)} concerne chacun d'entre nous dans la vie quotidienne. Pour ma part, je pense clairement que ${avis}. Dès lors, ${qSimple} ?`,
+              titleB: 'Variante 2 : « Conviction Simple & Fluide »',
+              descB: 'Formulation naturelle et ferme adaptée au plan simple.',
+              textB: `Dans notre société actuelle, le thème ${contractPreposition('de', theme)} revient souvent dans les discussions. En ce qui me concerne, je suis convaincu que ${avis}. Dès lors, ${qSimple} ?`,
+            },
+            {
+              titleA: 'Variante 3 : « Expérience Quotidienne & Avis Ferme »',
+              descA: 'Amorce humaine suivie d\'une prise de position nette et d\'une question justificative.',
+              textA: `Chacun d'entre nous est confronté un jour ou l'autre ${contractPreposition('à', theme)}. Personnellement, je partage pleinement l'idée que ${avis}. Pour quelles raisons cette position paraît-elle la plus juste ?`,
+              titleB: 'Variante 4 : « Regard Actuel & Annonce des Arguments »',
+              descB: 'Introduction complète qui annonce clairement la démarche argumentative.',
+              textB: `Aujourd'hui plus que jamais, la question ${contractPreposition('de', theme)} occupe une place importante dans nos vies. À mon avis, il est évident que ${avis}. On peut alors se demander : ${qSimple} ?`,
+            },
+            {
+              titleA: 'Variante 5 : « Introduction Complète avec Plan Simple »',
+              descA: 'Inclut l\'annonce des deux arguments complémentaires.',
+              textA: `Au cœur de la vie en société, ${theme} demande de faire un choix réfléchi. Face à cette question, mon point de vue est clair : je soutiens que ${avis}. Sur quels arguments solides peut-on s'appuyer ? Dans un premier temps, nous montrerons que ${currentArg1Simple}, avant d'expliquer que ${currentArg2Simple}.`,
+              titleB: 'Variante 6 : « Style Soigné & Engagé »',
+              descB: 'Expression claire et persuasive, prête pour la copie d\'examen.',
+              textB: `Dans le monde d'aujourd'hui, réfléchir ${contractPreposition('à', theme)} est devenu indispensable. Pour ma part, je suis persuadé que ${avis}. Comment expliquer que ce choix s'impose avec autant de clarté ? C'est ce que nous allons démontrer à l'aide d'arguments et d'exemples précis.`,
+            },
+          ];
         }
       } else {
-        // ŒUVRE AU PROGRAMME SÉLECTIONNÉE : Forcer une liaison claire, concrète et fluide avec l'œuvre choisie
         const isIngratitudeTopic =
           subjectAnalysis.themeName.includes('ingratitude') ||
           sujet.toLowerCase().includes('abdelkader') ||
           sujet.toLowerCase().includes('moulay larbi');
-        const introHookA =
+
+        const hooks =
           isIngratitudeTopic && selectedOeuvre === 'La Boîte à Merveilles'
-            ? `Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui, comme dans la vie de tous les jours, la bonté et l'entraide sont des valeurs essentielles, même lorsqu'elles se heurtent à l'ingratitude, comme le montre l'histoire de Moulay Larbi et d'Abdelkader.`
-            : `Dans ${oeuvreFullLabel}, comme dans la vie de tous les jours, ${theme} occupe une place centrale et suscite des avis partagés.`;
-        const introHookB =
-          isIngratitudeTopic && selectedOeuvre === 'La Boîte à Merveilles'
-            ? `Quand on plonge dans la lecture de La Boîte à Merveilles d'Ahmed Sefrioui, on découvre combien la solidarité compte dans la société, même si la générosité est parfois mal récompensée.`
-            : `Quand on plonge dans la lecture de ${oeuvreReadingLabel}, on remarque vite que ${theme} tient une place importante dans la vie des personnages comme dans notre société.`;
+            ? [
+                `Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui, comme dans la vie de tous les jours, la bonté et l'entraide sont des valeurs essentielles, même lorsqu'elles se heurtent à l'ingratitude, comme le montre l'histoire de Moulay Larbi et d'Abdelkader.`,
+                `Quand on plonge dans la lecture de La Boîte à Merveilles d'Ahmed Sefrioui, on découvre combien la solidarité compte dans la société, même si la générosité est parfois mal récompensée.`,
+                `Dans la vie en société, aider son prochain est une qualité noble ; pourtant, la trahison de certaines personnes ingrates, à l'image d'Abdelkader envers son patron Moulay Larbi dans La Boîte à Merveilles, met cette bonté à rude épreuve.`,
+                `À travers le récit d'Ahmed Sefrioui dans La Boîte à Merveilles, le lecteur est touché par des gestes d'entraide sincères, mais aussi choqué par l'ingratitude de ceux qui trahissent la main qui les a aidés.`,
+                `La générosité et la solidarité font partie des valeurs qui unissent les hommes ; cependant, comme le rappelle la mésaventure de Moulay Larbi dans La Boîte à Merveilles, faire le bien n'est pas toujours récompensé à sa juste valeur.`,
+                `En observant les relations humaines dans La Boîte à Merveilles d'Ahmed Sefrioui, on remarque que l'entraide côtoie malheureusement l'ingratitude, une réalité qui reste toujours actuelle.`,
+              ]
+            : [
+                `Dans ${oeuvreFullLabel}, comme dans la vie de tous les jours, ${theme} occupe une place centrale et suscite des avis partagés.`,
+                `Quand on plonge dans la lecture de ${oeuvreReadingLabel}, on remarque vite que ${theme} tient une place importante dans la vie des personnages comme dans notre société.`,
+                `À travers les événements marquants de ${oeuvreReadingLabel}, l'auteur nous invite à réfléchir sur ${theme}, une réalité toujours présente aujourd'hui.`,
+                `Depuis toujours, ${theme} suscite de vives réactions, aussi bien dans notre quotidien que dans des œuvres célèbres comme ${oeuvreReadingLabel}.`,
+                `S'intéresser ${contractPreposition('à', theme)} permet de mieux comprendre les choix et les épreuves des personnages de ${oeuvreReadingLabel}, tout en éclairant notre propre époque.`,
+                `Dans les pages de ${oeuvreReadingLabel}, la question ${contractPreposition('de', theme)} revient avec force et pousse chaque lecteur à prendre position.`,
+              ];
 
         if (selectedPlan === 'DIALECTIQUE') {
-          setVarianteA(
-            `${introHookA} Si certains pensent que ${t1}, d'autres estiment au contraire que ${t2}. Dès lors, ${qCentral} ?`
-          );
-          setVarianteB(
-            `${introHookB} D'un côté, certains défendent l'idée que ${t1} ; d'un autre côté, d'autres affirment que ${t2}. On peut alors se demander : ${qCentral} ?`
-          );
+          pairs = [
+            {
+              titleA: 'Variante 1 : « Lien Direct Œuvre & Société »',
+              descA: 'Accroche concrète reliée à l\'œuvre, débat clair et problématique directe.',
+              textA: `${hooks[0]} Si certains pensent que ${t1}, d'autres estiment au contraire que ${t2}. Dès lors, ${qCentral} ?`,
+              titleB: 'Variante 2 : « Immersion Littéraire Fluide »',
+              descB: 'Entrée par la lecture de l\'œuvre, style naturel et question bien posée.',
+              textB: `${hooks[1]} D'un côté, certains défendent l'idée que ${t1} ; d'un autre côté, d'autres affirment que ${t2}. On peut alors se demander : ${qCentral} ?`,
+            },
+            {
+              titleA: 'Variante 3 : « Constat Humain & Confrontation »',
+              descA: 'Opposition équilibrée qui valorise l\'œuvre et introduit la tension du sujet.',
+              textA: `${hooks[2]} Tandis qu'une partie de l'opinion soutient que ${t1}, d'autres personnes pensent plutôt que ${t2}. Face à ces deux points de vue, ${qCentral} ?`,
+              titleB: 'Variante 4 : « Entrée par le Récit & Nuance »',
+              descB: 'Tournure variée qui évite les clichés et prépare le débat dialectique.',
+              textB: `${hooks[3]} Ce sujet divise les avis : pour les uns, il est évident que ${t1}, alors que pour les autres, il faut reconnaître que ${t2}. On est donc en droit de se demander : ${qCentral} ?`,
+            },
+            {
+              titleA: 'Variante 5 : « Introduction Complète + Annonce du Plan »',
+              descA: 'Inclut les 4 étapes officielles (accroche, débat, question, annonce du plan).',
+              textA: `${hooks[4]} Alors que beaucoup affirment que ${t1}, d'autres soulignent au contraire que ${t2}. Dès lors, ${qCentral} ? Dans un premier temps, nous présenterons les arguments favorables à cette idée, avant d'examiner ses limites dans un second temps.`,
+              titleB: 'Variante 6 : « Style Soigné 1ère Bac + Annonce Fluide »',
+              descB: 'Paragraphe d\'introduction complet, élégant et naturel pour le Régional.',
+              textB: `${hooks[5]} En effet, si certains défendent avec conviction que ${t1}, d'autres rappellent avec prudence que ${t2}. Dès lors, comment trouver un juste équilibre face à cette question ? C'est ce que nous allons analyser en étudiant successivement les deux points de vue.`,
+            },
+          ];
         } else {
           const avis = cleanThesisClause(currentSimpleAvis);
           const qSimple = cleanQuestionSentence(currentQuestionSimple);
-
-          setVarianteA(
-            `${introHookA} Pour ma part, je pense clairement que ${avis}. Dès lors, ${qSimple} ?`
-          );
-          setVarianteB(
-            `${introHookB} En ce qui me concerne, je suis convaincu que ${avis}. Dès lors, ${qSimple} ?`
-          );
+          pairs = [
+            {
+              titleA: 'Variante 1 : « Lien Œuvre & Position Claire »',
+              descA: 'Accroche précise sur l\'œuvre et prise de position ferme dès l\'introduction.',
+              textA: `${hooks[0]} Pour ma part, je pense clairement que ${avis}. Dès lors, ${qSimple} ?`,
+              titleB: 'Variante 2 : « Immersion Littéraire & Conviction »',
+              descB: 'Entrée par la lecture de l\'œuvre et affirmation personnelle naturelle.',
+              textB: `${hooks[1]} En ce qui me concerne, je suis convaincu que ${avis}. Dès lors, ${qSimple} ?`,
+            },
+            {
+              titleA: 'Variante 3 : « Constat Moral & Avis Assumé »',
+              descA: 'Formulation claire et directe avec question centrée sur les raisons.',
+              textA: `${hooks[2]} Personnellement, je partage pleinement l'idée que ${avis}. Pour quelles raisons cette position paraît-elle la plus juste ?`,
+              titleB: 'Variante 4 : « Entrée par le Récit & Thèse Ferme »',
+              descB: 'Style fluide et engagé adapté au plan simple.',
+              textB: `${hooks[3]} À mon avis, il est évident que ${avis}. On peut alors se demander : ${qSimple} ?`,
+            },
+            {
+              titleA: 'Variante 5 : « Introduction Complète avec Plan Simple »',
+              descA: 'Intègre les 4 étapes du plan simple avec annonce des 2 arguments.',
+              textA: `${hooks[4]} Face à cette question, mon point de vue est clair : je soutiens que ${avis}. Sur quels arguments solides peut-on s'appuyer ? Dans un premier temps, nous montrerons que ${currentArg1Simple}, avant d'expliquer que ${currentArg2Simple}.`,
+              titleB: 'Variante 6 : « Style Soigné & Persuasif »',
+              descB: 'Introduction complète et naturelle prête pour l\'examen.',
+              textB: `${hooks[5]} Pour ma part, je reste persuadé que ${avis}. Comment expliquer que ce choix s'impose avec autant de clarté ? C'est ce que nous allons démontrer à l'aide d'arguments précis et d'exemples tirés de l'œuvre.`,
+            },
+          ];
         }
       }
     } else if (step === 'DEV_AXE1') {
-      // Nettoyage et explicitation claire de l'argument du candidat
       const rawArg = dev1Argument.trim();
       const rawExpl = dev1Explication.trim();
       const rawEx = dev1Exemple.trim();
 
-      const finalArg = rawArg || (selectedPlan === 'SIMPLE' ? currentArg1Simple : t1);
-      const finalExpl = rawExpl && rawExpl !== 'En effet,' && rawExpl !== 'En effet, '
-        ? rawExpl
-        : (selectedPlan === 'SIMPLE' ? currentArg1SimpleExplication : t1Exp);
+      const coreArg = stripLeadingDevIntro(
+        rawArg || (selectedPlan === 'SIMPLE' ? currentArg1Simple : t1)
+      );
+      const finalExpl =
+        rawExpl && rawExpl !== 'En effet,' && rawExpl !== 'En effet, '
+          ? rawExpl
+          : selectedPlan === 'SIMPLE'
+          ? currentArg1SimpleExplication
+          : t1Exp;
+      const coreExpl = finalExpl
+        .trim()
+        .replace(/^(en effet|car|parce que|autrement dit|cela s['’]explique facilement,?\s*car)[,\s]*/i, '')
+        .trim();
+      const coreExplLower = coreExpl ? coreExpl.charAt(0).toLowerCase() + coreExpl.slice(1) : '';
+      const explPeriod = coreExplLower.endsWith('.') ? coreExplLower : `${coreExplLower}.`;
 
       const defaultEx1 = isGeneralSociety
         ? `Comme on le voit souvent dans la vie de tous les jours`
         : `Comme l'illustre un épisode marquant de ${oeuvreReadingLabel}`;
-      const finalEx = rawEx || (matchingAxe1.bestMatch ? matchingAxe1.bestMatch.phraseComplete : defaultEx1);
-      const cleanFinalEx1 = finalEx.replace(/[.,;:]+$/, '').trim();
+      const altEx1 = matchingAxe1.exactMatches[1]?.phraseComplete || matchingAxe1.otherExamples[0]?.phraseComplete;
+      const primaryEx1 = (rawEx || (matchingAxe1.bestMatch ? matchingAxe1.bestMatch.phraseComplete : defaultEx1))
+        .replace(/[.,;:]+$/, '')
+        .trim();
+      const secondaryEx1 = (rawEx || altEx1 || primaryEx1).replace(/[.,;:]+$/, '').trim();
 
       const cleanAmorce1 =
         (dev1Amorce || 'En premier lieu')
@@ -985,21 +1699,37 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           .replace(/[,;:\s]+$/, '')
           .trim() + ', ';
 
-      // Variante 1 : Clarté & Simplicité directe
-      setVarianteA(
-        `${cleanAmorce1}il est clair que ${finalArg}. ${finalExpl} ${cleanFinalEx1}, ce qui montre bien la justesse de cette idée.`
-      );
-
-      // Variante 2 : Style fluide et équilibré (sans jargon pompeux)
-      setVarianteB(
-        `${cleanAmorce1}on remarque facilement que ${finalArg}. ${finalExpl} C'est justement ce que confirme ${cleanFinalEx1}, prouvant ainsi la solidité de cet argument.`
-      );
+      pairs = [
+        {
+          titleA: 'Variante 1 : « Clarté & Simplicité Directe »',
+          descA: 'Structure classique efficace : connecteur, argument net, justification et exemple.',
+          textA: `${cleanAmorce1}il est clair que ${coreArg}. En effet, ${explPeriod} ${primaryEx1}, ce qui montre bien la justesse de cette idée.`,
+          titleB: 'Variante 2 : « Style Fluide & Équilibré »',
+          descB: 'Formulation naturelle et bien articulée avec mise en valeur de l\'exemple.',
+          textB: `D'une part, on remarque facilement que ${coreArg}. Cela s'explique aisément, car ${explPeriod} ${primaryEx1}, prouvant ainsi la solidité de cet argument.`,
+        },
+        {
+          titleA: 'Variante 3 : « Progression Pédagogique »',
+          descA: 'Reformule la justification avec « Autrement dit » pour plus de clarté.',
+          textA: `Tout d'abord, il faut rappeler que ${coreArg}. Autrement dit, ${explPeriod} ${secondaryEx1}. Cet exemple montre concrètement pourquoi cette attitude mérite d'être défendue.`,
+          titleB: 'Variante 4 : « Approche Analytique Naturelle »',
+          descB: 'Enchaînement fluide adapté au niveau 1ère Bac sans lourdeur.',
+          textB: `Pour commencer, de nombreuses personnes reconnaissent que ${coreArg}. En effet, ${explPeriod} C'est ce que l'on observe clairement : ${primaryEx1}.`,
+        },
+        {
+          titleA: 'Variante 5 : « Argumentation Soignée »',
+          descA: 'Paragraphe structuré avec clôture synthétique de l\'axe.',
+          textA: `Il est indéniable que ${coreArg}. Car ${explPeriod} ${secondaryEx1}, ce qui confirme sans doute possible la valeur de ce point de vue.`,
+          titleB: 'Variante 6 : « Style Clair & Convaincant »',
+          descB: 'Expression vivante et rigoureuse qui met l\'accent sur le sens humain.',
+          textB: `${cleanAmorce1}on ne peut qu'approuver l'idée selon laquelle ${coreArg}. En effet, ${explPeriod} ${primaryEx1}. On comprend ainsi toute l'importance de ce premier argument.`,
+        },
+      ];
     } else if (step === 'DEV_AXE2') {
       const rawArg = dev2Argument.trim();
       const rawExpl = dev2Explication.trim();
       const rawEx = dev2Exemple.trim();
 
-      // Nettoyer rigoureusement l'amorce pour éliminer tout double connecteur et toute double virgule ("Cependant,,")
       let cleanAmorce2 = (dev2Amorce || (selectedPlan === 'DIALECTIQUE' ? 'Cependant' : "D'autre part")).trim();
       cleanAmorce2 = cleanAmorce2.replace(/^(cependant,?\s*en\s+revanche,?\s*|en\s+revanche,?\s*cependant,?\s*)/i, 'Cependant');
       cleanAmorce2 = cleanAmorce2.replace(/^(d'autre\s+part,?\s*en\s+second\s+lieu,?\s*)/i, "D'autre part");
@@ -1007,46 +1737,87 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       cleanAmorce2 = cleanAmorce2.replace(/^(toutefois,?\s*cependant,?\s*)/i, 'Toutefois');
       cleanAmorce2 = cleanAmorce2.replace(/[,;:\s]+$/, '').trim() + ', ';
 
-      if (selectedPlan === 'DIALECTIQUE') {
-        const finalArg = rawArg || t2;
-        const finalExpl = rawExpl && rawExpl !== 'En effet,' && rawExpl !== 'En effet, '
+      const coreArg2 = stripLeadingDevIntro(
+        rawArg || (selectedPlan === 'DIALECTIQUE' ? t2 : currentArg2Simple)
+      );
+      const finalExpl2 =
+        rawExpl && rawExpl !== 'En effet,' && rawExpl !== 'En effet, '
           ? rawExpl
-          : t2Exp;
-        const defaultEx2 = isGeneralSociety
-          ? `À titre d'exemple, on observe souvent ce comportement dans la vie courante`
-          : `À cet égard, un passage précis de ${oeuvreReadingLabel} le montre bien`;
-        const finalEx = rawEx || (matchingAxe2.bestMatch ? matchingAxe2.bestMatch.phraseComplete : defaultEx2);
-        const cleanFinalEx2 = finalEx.replace(/[.,;:]+$/, '').trim();
-
-        setVarianteA(
-          `${cleanAmorce2}il faut aussi souligner que ${finalArg}. ${finalExpl} ${cleanFinalEx2}, ce qui montre qu'on ne peut pas voir les choses d'un seul côté.`
-        );
-
-        setVarianteB(
-          `${cleanAmorce2}on ne peut pas ignorer que ${finalArg}. ${finalExpl} ${cleanFinalEx2}, prouvant ainsi qu'il est important de tenir compte de cet autre point de vue.`
-        );
-      } else {
-        // Plan Simple : 2ème argument complémentaire qui fortifie la même thèse
-        const finalArg = rawArg || currentArg2Simple;
-        const finalExpl = rawExpl && rawExpl !== 'En effet,' && rawExpl !== 'En effet, '
-          ? rawExpl
+          : selectedPlan === 'DIALECTIQUE'
+          ? t2Exp
           : currentArg2SimpleExplication;
-        const defaultEx2Simple = isGeneralSociety
-          ? `À ce propos, la vie quotidienne nous offre de nombreux exemples concrets`
-          : `À ce propos, un exemple précis tiré de ${oeuvreReadingLabel} le confirme`;
-        const finalEx = rawEx || (matchingAxe2.bestMatch ? matchingAxe2.bestMatch.phraseComplete : defaultEx2Simple);
-        const cleanFinalEx2 = finalEx.replace(/[.,;:]+$/, '').trim();
+      const coreExpl2 = finalExpl2
+        .trim()
+        .replace(/^(en effet|car|parce que|autrement dit|cela se comprend aisément,?\s*car)[,\s]*/i, '')
+        .trim();
+      const coreExpl2Lower = coreExpl2 ? coreExpl2.charAt(0).toLowerCase() + coreExpl2.slice(1) : '';
+      const expl2Period = coreExpl2Lower.endsWith('.') ? coreExpl2Lower : `${coreExpl2Lower}.`;
 
-        setVarianteA(
-          `${cleanAmorce2}il faut ajouter que ${finalArg}. ${finalExpl} ${cleanFinalEx2}, ce qui renforce encore davantage notre point de vue.`
-        );
+      const defaultEx2 = isGeneralSociety
+        ? `À titre d'exemple, on observe souvent cette situation dans la vie courante`
+        : `À cet égard, un passage précis de ${oeuvreReadingLabel} le montre bien`;
+      const altEx2 = matchingAxe2.exactMatches[1]?.phraseComplete || matchingAxe2.otherExamples[0]?.phraseComplete;
+      const primaryEx2 = (rawEx || (matchingAxe2.bestMatch ? matchingAxe2.bestMatch.phraseComplete : defaultEx2))
+        .replace(/[.,;:]+$/, '')
+        .trim();
+      const secondaryEx2 = (rawEx || altEx2 || primaryEx2).replace(/[.,;:]+$/, '').trim();
 
-        setVarianteB(
-          `${cleanAmorce2}cette première idée est renforcée par le fait que ${finalArg}. ${finalExpl} C'est exactement ce que confirme ${cleanFinalEx2}, montrant clairement la force de notre avis.`
-        );
+      if (selectedPlan === 'DIALECTIQUE') {
+        pairs = [
+          {
+            titleA: 'Variante 1 : « Nuance Directe & Claire »',
+            descA: 'Transition d\'opposition nette suivie d\'un contre-argument bien justifié.',
+            textA: `${cleanAmorce2}il faut aussi souligner que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui montre qu'on ne peut pas voir les choses d'un seul côté.`,
+            titleB: 'Variante 2 : « Style Fluide & Équilibré »',
+            descB: 'Introduit la réserve avec souplesse et rigueur.',
+            textB: `En revanche, on ne peut pas ignorer que ${coreArg2}. Cela se comprend aisément, car ${expl2Period} ${primaryEx2}, prouvant ainsi qu'il est important de tenir compte de cet autre point de vue.`,
+          },
+          {
+            titleA: 'Variante 3 : « Regard Réaliste »',
+            descA: 'Met en avant les limites concrètes avec un langage simple et juste.',
+            textA: `Toutefois, l'expérience quotidienne rappelle que ${coreArg2}. Autrement dit, ${expl2Period} ${secondaryEx2}. Cet exemple illustre bien la nécessité de rester lucide.`,
+            titleB: 'Variante 4 : « Contre-Argument Structuré »',
+            descB: 'Paragraphe équilibré qui fait parfaitement contraste avec l\'Axe 1.',
+            textB: `Néanmoins, il convient de rester prudent, car ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui explique la méfiance de certaines personnes.`,
+          },
+          {
+            titleA: 'Variante 5 : « Nuance Soignée 1ère Bac »',
+            descA: 'Enchaînement naturel avec conclusion partielle de l\'antithèse.',
+            textA: `D'un autre côté, force est de reconnaître que ${coreArg2}. Car ${expl2Period} ${secondaryEx2}. On voit donc que cette question mérite d'être examinée avec mesure.`,
+            titleB: 'Variante 6 : « Prudence & Discernement »',
+            descB: 'Transition douce qui prépare déjà la synthèse de la conclusion.',
+            textB: `${cleanAmorce2}dans la réalité, il arrive que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui montre qu'il faut savoir garder une part de discernement.`,
+          },
+        ];
+      } else {
+        pairs = [
+          {
+            titleA: 'Variante 1 : « Renforcement Direct »',
+            descA: 'Ajoute le 2ème argument en continuité logique avec le premier.',
+            textA: `${cleanAmorce2}il faut ajouter que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui renforce encore davantage notre point de vue.`,
+            titleB: 'Variante 2 : « Preuve Complémentaire »',
+            descB: 'Consolide la même thèse avec une articulation fluide.',
+            textB: `En second lieu, on remarque aussi que ${coreArg2}. Cela s'explique facilement, car ${expl2Period} ${primaryEx2}, montrant clairement la force de notre avis.`,
+          },
+          {
+            titleA: 'Variante 3 : « Confirmation Concrète »',
+            descA: 'Enchaînement clair avec « Par ailleurs » et exemple illustré.',
+            textA: `Par ailleurs, il est également important de souligner que ${coreArg2}. Autrement dit, ${expl2Period} ${secondaryEx2}. Cet exemple confirme pleinement notre position.`,
+            titleB: 'Variante 4 : « Argumentation Persuasive »',
+            descB: 'Style naturel et convaincant sans lourdeur.',
+            textB: `De plus, l'expérience montre clairement que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui prouve une fois de plus la justesse de ce choix.`,
+          },
+          {
+            titleA: 'Variante 5 : « Consolidation Soignée »',
+            descA: 'Développe le 2ème axe avec cohérence pour préparer une conclusion ferme.',
+            textA: `En outre, cette première idée est confirmée par le fait que ${coreArg2}. Car ${expl2Period} ${secondaryEx2}, ce qui rend cette position encore plus évidente.`,
+            titleB: 'Variante 6 : « Clarté & Cohérence Totale »',
+            descB: 'Formulation limpide et bien reliée à l\'ensemble du devoir.',
+            textB: `${cleanAmorce2}on constate dans la vie de tous les jours que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}. Tous ces éléments vont donc exactement dans le même sens.`,
+          },
+        ];
       }
     } else if (step === 'CONCL') {
-      // Nettoyage rigoureux pour éviter toute répétition de formules
       const cleanPointDeVue = (raw: string) => {
         return raw
           .trim()
@@ -1055,6 +1826,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           .replace(/^en définitive,?\s*/i, '')
           .replace(/^en somme,?\s*/i, '')
           .replace(/^pour conclure,?\s*/i, '')
+          .replace(/^en conclusion,?\s*/i, '')
           .replace(/^à la lumière de (la démonstration|ce) qui précède,?\s*/i, '')
           .replace(/^je confirme tenacement (que\s*)?/i, '')
           .replace(/^je confirme (que\s*)?/i, '')
@@ -1064,21 +1836,27 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           .replace(/^il est indéniable (que\s*)?/i, '')
           .replace(/^pour ma part,?\s*/i, '')
           .replace(/^en ce qui me concerne,?\s*/i, '')
+          .replace(/^je pense personnellement (que\s*)?/i, '')
           .replace(/^j['’]estime (que\s*)?/i, '')
+          .replace(/^je reste pleinement convaincu (que\s*)?/i, '')
           .replace(/^je demeure convaincu (que\s*)?/i, '')
           .replace(/^que\s+/i, '')
+          .replace(/\.+$/, '')
           .trim();
       };
 
-      const defaultPvdDialectique = subjectAnalysis.syntheseDialectique || `un juste équilibre entre ces deux points de vue permet d'avancer de façon raisonnable`;
-      const rawPvdDialectique = conclPointDeVue.trim() || defaultPvdDialectique;
-      const rawPvdSimple = conclPointDeVue.trim() || currentConclusionFerme;
-      const cleanPvdDialectique = cleanPointDeVue(rawPvdDialectique);
-      const cleanPvdSimple = cleanPointDeVue(rawPvdSimple);
+      const defaultPvdDialectique =
+        subjectAnalysis.syntheseDialectique ||
+        `un juste équilibre entre ces deux points de vue permet d'avancer de façon raisonnable`;
+      const cleanPvdDialectique = cleanPointDeVue(conclPointDeVue.trim() || defaultPvdDialectique);
+      const cleanPvdSimple = cleanPointDeVue(conclPointDeVue.trim() || currentConclusionFerme);
 
-      const defaultOuv = selectedPlan === 'SIMPLE'
-        ? (subjectAnalysis.ouvertureDialectique || `comment mettre cette valeur en pratique chaque jour autour de nous ?`)
-        : (subjectAnalysis.ouvertureDialectique || `comment trouver durablement ce juste équilibre dans notre vie quotidienne ?`);
+      const defaultOuv =
+        selectedPlan === 'SIMPLE'
+          ? subjectAnalysis.ouvertureDialectique ||
+            `comment mettre cette valeur en pratique chaque jour autour de nous ?`
+          : subjectAnalysis.ouvertureDialectique ||
+            `comment trouver durablement ce juste équilibre dans notre vie quotidienne ?`;
 
       const rawOuv = conclOuverture.trim() || defaultOuv;
       const cleanOuv = rawOuv
@@ -1087,35 +1865,88 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         .replace(/^en conclusion,?\s*/i, '')
         .replace(/^en définitive,?\s*/i, '')
         .trim();
-      const formattedOuv = cleanOuv ? (cleanOuv.charAt(0).toLowerCase() + cleanOuv.slice(1)) : '';
+      const formattedOuv = cleanOuv ? cleanOuv.charAt(0).toLowerCase() + cleanOuv.slice(1) : '';
+      const altOuvEdu = `quel rôle la famille et l'école doivent-elles jouer pour transmettre ces valeurs aux jeunes générations ?`;
+      const altOuvSoc = `dans un monde qui change vite, comment préserver l'importance ${contractPreposition('de', theme)} au quotidien ?`;
 
       const conclSourceText = isGeneralSociety
         ? `les exemples tirés de la vie quotidienne`
         : `les exemples tirés de ${oeuvreReadingLabel}`;
 
       if (selectedPlan === 'SIMPLE') {
-        setVarianteA(
-          `En conclusion, je réaffirme clairement que ${cleanPvdSimple}. Les arguments développés et ${conclSourceText} montrent bien la justesse de ce point de vue. Dès lors, ${formattedOuv}`
-        );
-
-        setVarianteB(
-          `En définitive, tout ce qui précède montre bien que ${cleanPvdSimple}. Pour ma part, je reste pleinement convaincu de la valeur de cette idée. Une question se pose alors : ${formattedOuv}`
-        );
+        pairs = [
+          {
+            titleA: 'Variante 1 : « Bilan Clair & Confirmation Ferme »',
+            descA: 'Réaffirme nettement la position défendue avec une ouverture directe.',
+            textA: `En conclusion, je réaffirme clairement que ${cleanPvdSimple}. Les arguments développés et ${conclSourceText} montrent bien la justesse de ce point de vue. Dès lors, ${formattedOuv}`,
+            titleB: 'Variante 2 : « Style Fluide & Convaincu »',
+            descB: 'Clôture naturelle qui résume l\'ensemble du devoir sans contradiction.',
+            textB: `En définitive, tout ce qui précède montre bien que ${cleanPvdSimple}. Pour ma part, je reste pleinement convaincu de la valeur de cette idée. Une question se pose alors : ${formattedOuv}`,
+          },
+          {
+            titleA: 'Variante 3 : « Synthèse Directe + Ouverture Éducative »',
+            descA: 'Ouvre la réflexion sur le rôle de la famille et de l\'école.',
+            textA: `En somme, les deux arguments que nous avons analysés confirment sans hésitation que ${cleanPvdSimple}. Dès lors, ${altOuvEdu}`,
+            titleB: 'Variante 4 : « Prise de Position Assumée »',
+            descB: 'Formulation claire et personnelle qui marque le correcteur.',
+            textB: `Au terme de cette réflexion, il ne fait aucun doute que ${cleanPvdSimple}. En ce qui me concerne, c'est cette attitude qui rend notre vie plus juste. On peut alors se demander : ${formattedOuv}`,
+          },
+          {
+            titleA: 'Variante 5 : « Clôture Soignée + Perspective Actuelle »',
+            descA: 'Relie le bilan personnel aux défis de notre époque.',
+            textA: `Pour conclure, ${conclSourceText} confirment pleinement que ${cleanPvdSimple}. Aujourd'hui encore, ${altOuvSoc}`,
+            titleB: 'Variante 6 : « Conclusion Concise 1ère Bac »',
+            descB: 'Courte, ferme, naturelle et parfaitement structurée.',
+            textB: `D'après ce qui précède, je confirme que ${cleanPvdSimple}. Chacun de nous ne devrait-il pas appliquer ce principe dans ses choix de tous les jours ?`,
+          },
+        ];
       } else {
-        setVarianteA(
-          `En conclusion, la réflexion sur ${theme} montre que ces deux points de vue se complètent. Pour ma part, je pense que ${cleanPvdDialectique}. Dès lors, ${formattedOuv}`
-        );
-        setVarianteB(
-          `En définitive, l'examen de cette question permet de trouver un juste équilibre. En ce qui me concerne, j'estime que ${cleanPvdDialectique}. Une question essentielle reste alors ouverte : ${formattedOuv}`
-        );
+        pairs = [
+          {
+            titleA: 'Variante 1 : « Synthèse Complète & Équilibrée »',
+            descA: 'Relie les deux axes avant de formuler un avis personnel mesuré.',
+            textA: `En conclusion, la réflexion sur ${theme} montre que ces deux points de vue se complètent. Pour ma part, je pense que ${cleanPvdDialectique}. Dès lors, ${formattedOuv}`,
+            titleB: 'Variante 2 : « Juste Milieu & Clarté »',
+            descB: 'Conclusion fluide et nuancée avec ouverture naturelle.',
+            textB: `En définitive, l'examen de cette question permet de trouver un juste équilibre. En ce qui me concerne, j'estime que ${cleanPvdDialectique}. Une question essentielle reste alors ouverte : ${formattedOuv}`,
+          },
+          {
+            titleA: 'Variante 3 : « Bilan Nuancé + Rôle de l\'Éducation »',
+            descA: 'Évite les extrêmes et ouvre sur la transmission des valeurs.',
+            textA: `En somme, chaque avis repose sur des arguments valables, mais il faut éviter les excès. Personnellement, je considère que ${cleanPvdDialectique}. Dès lors, ${altOuvEdu}`,
+            titleB: 'Variante 4 : « Avis Personnel Clair »',
+            descB: 'Clôture sobre, rigoureuse et facile à mémoriser pour le Régional.',
+            textB: `Au terme de cette réflexion, après avoir examiné les deux côtés du débat, il apparaît clairement que ${cleanPvdDialectique}. On peut alors se demander : ${formattedOuv}`,
+          },
+          {
+            titleA: 'Variante 5 : « Lien Œuvre & Société Actuelle »',
+            descA: 'Rappelle la richesse des exemples et élargit vers le monde contemporain.',
+            textA: `Pour conclure, ${conclSourceText} rappellent combien ce sujet touche chacun de nous. Pour ma part, je suis convaincu que ${cleanPvdDialectique}. Dès lors, ${altOuvSoc}`,
+            titleB: 'Variante 6 : « Synthèse Soignée & Responsable »',
+            descB: 'Achève le devoir sur une note humaine et réfléchie.',
+            textB: `En définitive, concilier générosité et lucidité reste la voie la plus sage : je pense que ${cleanPvdDialectique}. Chacun de nous ne devrait-il pas réfléchir à ses propres choix quotidiens pour bâtir une société plus juste ?`,
+          },
+        ];
       }
+    }
+
+    const activePair = pairs[nextBatch] || pairs[0];
+    if (activePair) {
+      setVarianteA(activePair.textA);
+      setVarianteB(activePair.textB);
+      setVarianteMeta({
+        titleA: activePair.titleA,
+        descA: activePair.descA,
+        titleB: activePair.titleB,
+        descB: activePair.descB,
+      });
     }
   };
 
   // Actualiser instantanément les 2 variantes si l'élève change d'œuvre ou de plan pendant que la modale est ouverte
   useEffect(() => {
     if (showReformulations && reformulationStep) {
-      generateTwoVariants(reformulationStep);
+      generateTwoVariants(reformulationStep, reformulationBatch);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOeuvre, selectedPlan, selectedStance]);
@@ -1591,13 +2422,17 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs active:scale-95"
               >
                 <PenTool className="w-3.5 h-3.5 text-slate-950" />
-                <span>Générer 2 Reformulations (Introduction)</span>
+                <span>
+                  {showReformulations && reformulationStep === 'INTRO'
+                    ? `Autres Reformulations (Série ${reformulationBatch + 1}/3)`
+                    : 'Générer des Reformulations (Introduction • 6 choix)'}
+                </span>
               </button>
             </div>
 
             {/* 1. ACCROCHE / SUJET AMENÉ */}
             <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-2 shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
                   <span>
@@ -1606,64 +2441,61 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                       : `1. Accroche / Sujet amené (Lien direct avec ${selectedOeuvre})`}
                   </span>
                 </label>
-                <div className="flex items-center gap-1 flex-wrap">
-                  {isGeneralSociety ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setIntroAccroche(`De nos jours, la question liée ${contractPreposition('à', subjectAnalysis.themeName)} concerne tout le monde dans la vie quotidienne. `)}
-                        className="text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200 transition font-medium cursor-pointer"
-                      >
-                        + Constat actuel (De nos jours...)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIntroAccroche(`Dans notre société actuelle, le sujet ${contractPreposition('de', subjectAnalysis.themeName)} revient souvent dans les discussions. `)}
-                        className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition font-medium cursor-pointer"
-                      >
-                        + Vie quotidienne (Dans notre société...)
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const isIngratitude =
-                            subjectAnalysis.themeName.includes('ingratitude') ||
-                            sujet.toLowerCase().includes('abdelkader') ||
-                            sujet.toLowerCase().includes('moulay larbi');
-                          setIntroAccroche(
-                            isIngratitude && selectedOeuvre === 'La Boîte à Merveilles'
-                              ? `Quand on plonge dans la lecture de La Boîte à Merveilles d'Ahmed Sefrioui, on découvre combien la solidarité compte dans la société, même si la générosité se heurte parfois à l'ingratitude. `
-                              : `Quand on plonge dans la lecture de ${oeuvreReadingLabel}, on remarque vite que ${subjectAnalysis.themeName} tient une place importante dans la vie des personnages comme dans notre société. `
-                          );
-                        }}
-                        className="text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200 transition font-medium cursor-pointer"
-                      >
-                        + « Quand on plonge dans la lecture... »
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const isIngratitude =
-                            subjectAnalysis.themeName.includes('ingratitude') ||
-                            sujet.toLowerCase().includes('abdelkader') ||
-                            sujet.toLowerCase().includes('moulay larbi');
-                          setIntroAccroche(
-                            isIngratitude && selectedOeuvre === 'La Boîte à Merveilles'
-                              ? `Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui, comme dans la vie de tous les jours, la bonté et l'entraide sont des valeurs essentielles, même lorsqu'elles sont mal récompensées, comme le montre l'histoire de Moulay Larbi et d'Abdelkader. `
-                              : `Dans ${oeuvreFullLabel}, comme dans la vie de tous les jours, ${subjectAnalysis.themeName} occupe une place essentielle dans les relations humaines. `
-                          );
-                        }}
-                        className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition font-medium cursor-pointer"
-                      >
-                        + Dans l'œuvre...
-                      </button>
-                    </>
-                  )}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => cycleIntroBankChoice('accroche')}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-blue-600 text-white hover:bg-blue-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                    title="Cliquez pour obtenir une autre reformulation d'accroche"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Autre reformulation ({introChoiceIdx.accroche + 1}/{introBanks.accroche.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenIntroBank((prev) => (prev === 'accroche' ? null : 'accroche'))}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-blue-50 text-blue-900 hover:bg-blue-100 border border-blue-200 transition font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Voir les {introBanks.accroche.length} choix</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${openIntroBank === 'accroche' ? 'rotate-180' : ''}`} />
+                  </button>
                 </div>
               </div>
+
+              {openIntroBank === 'accroche' && (
+                <div className="p-2.5 rounded-lg bg-blue-50/70 border border-blue-200 space-y-1.5">
+                  <div className="text-[11px] font-bold text-blue-950">
+                    Choisissez une formulation d'accroche parmi ces {introBanks.accroche.length} propositions :
+                  </div>
+                  {introBanks.accroche.map((opt, idx) => {
+                    const isSelected = introAccroche.trim() === opt.text.trim();
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => {
+                          applyIntroBankChoice('accroche', idx);
+                          setOpenIntroBank(null);
+                        }}
+                        className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-100 border-blue-500 text-blue-950'
+                            : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400 hover:bg-blue-50/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-blue-700">
+                            Choix {idx + 1} • {opt.label}
+                          </span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-blue-700 shrink-0" />}
+                        </div>
+                        <p className="leading-relaxed font-medium">{opt.text}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <textarea
                 rows={2}
                 value={introAccroche}
@@ -1679,7 +2511,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
             {/* 2. CONFRONTATION DES THÈSES OU PRISE DE POSITION FERME */}
             <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-2 shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
                   <span>
@@ -1688,44 +2520,61 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                       : '2. Prise de position claire dès l\'introduction (Thèse défendue)'}
                   </span>
                 </label>
-                <div className="flex items-center gap-1 flex-wrap">
-                  {selectedPlan === 'DIALECTIQUE' ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setIntroTheses(`Si certains soutiennent avec conviction que ${cleanThesisClause(subjectAnalysis.these1)}, d'autres estiment au contraire que ${cleanThesisClause(subjectAnalysis.these2)}. `)}
-                        className="text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200 transition font-medium cursor-pointer"
-                      >
-                        + « Si certains... d'autres estiment au contraire... »
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIntroTheses(`Tandis qu'une partie de l'opinion défend l'idée selon laquelle ${cleanThesisClause(subjectAnalysis.these1)}, d'autres observateurs font valoir que ${cleanThesisClause(subjectAnalysis.these2)}. `)}
-                        className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition font-medium cursor-pointer"
-                      >
-                        + Variante académique
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setIntroTheses(`Pour ma part, je soutiens fermement que ${currentSimpleAvis}. `)}
-                        className="text-[11px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-900 hover:bg-indigo-100 border border-indigo-200 transition font-medium cursor-pointer"
-                      >
-                        + Soutenir ma position choisie
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIntroTheses(`À mes yeux, il apparaît incontestable que ${currentSimpleAvis}. `)}
-                        className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition font-medium cursor-pointer"
-                      >
-                        + Affirmation directe
-                      </button>
-                    </>
-                  )}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => cycleIntroBankChoice('theses')}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                    title="Cliquez pour découvrir une autre formulation"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Autre reformulation ({introChoiceIdx.theses + 1}/{introBanks.theses.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenIntroBank((prev) => (prev === 'theses' ? null : 'theses'))}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-amber-50 text-amber-950 hover:bg-amber-100 border border-amber-200 transition font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Voir les {introBanks.theses.length} choix</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${openIntroBank === 'theses' ? 'rotate-180' : ''}`} />
+                  </button>
                 </div>
               </div>
+
+              {openIntroBank === 'theses' && (
+                <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 space-y-1.5">
+                  <div className="text-[11px] font-bold text-amber-950">
+                    Choisissez une formulation parmi ces {introBanks.theses.length} propositions :
+                  </div>
+                  {introBanks.theses.map((opt, idx) => {
+                    const isSelected = introTheses.trim() === opt.text.trim();
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => {
+                          applyIntroBankChoice('theses', idx);
+                          setOpenIntroBank(null);
+                        }}
+                        className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-amber-100 border-amber-500 text-amber-950'
+                            : 'bg-white border-slate-200 text-slate-800 hover:border-amber-400 hover:bg-amber-50/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                            Choix {idx + 1} • {opt.label}
+                          </span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-amber-700 shrink-0" />}
+                        </div>
+                        <p className="leading-relaxed font-medium">{opt.text}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <textarea
                 rows={2}
                 value={introTheses}
@@ -1741,32 +2590,66 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
             {/* 3. PROBLÉMATIQUE / SUJET POSÉ */}
             <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-2 shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-purple-600"></span>
                   <span>3. Problématique / Sujet posé (La question centrale reformulée)</span>
                 </label>
-                <div className="flex items-center gap-1 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <button
                     type="button"
-                    onClick={() => setIntroProblematique(`Dès lors, ${selectedPlan === 'SIMPLE' ? currentQuestionSimple : subjectAnalysis.questionCentrale} ? `)}
-                    className="text-[11px] px-2 py-0.5 rounded bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200 transition font-medium cursor-pointer"
+                    onClick={() => cycleIntroBankChoice('problematique')}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-purple-600 text-white hover:bg-purple-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                    title="Cliquez pour obtenir une autre problématique"
                   >
-                    + Formule interrogative adaptée
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Autre reformulation ({introChoiceIdx.problematique + 1}/{introBanks.problematique.length})</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIntroProblematique(
-                      selectedPlan === 'SIMPLE'
-                        ? 'Par quels arguments cette conviction s\'impose-t-elle comme une certitude inébranlable ? '
-                        : 'Face à ce dilemme, convient-il d\'adhérer pleinement à ce point de vue ou doit-on plutôt en mesurer les nuances ? '
-                    )}
-                    className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition font-medium cursor-pointer"
+                    onClick={() => setOpenIntroBank((prev) => (prev === 'problematique' ? null : 'problematique'))}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-purple-50 text-purple-950 hover:bg-purple-100 border border-purple-200 transition font-semibold flex items-center gap-1 cursor-pointer"
                   >
-                    + Question classique
+                    <span>Voir les {introBanks.problematique.length} choix</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${openIntroBank === 'problematique' ? 'rotate-180' : ''}`} />
                   </button>
                 </div>
               </div>
+
+              {openIntroBank === 'problematique' && (
+                <div className="p-2.5 rounded-lg bg-purple-50/70 border border-purple-200 space-y-1.5">
+                  <div className="text-[11px] font-bold text-purple-950">
+                    Choisissez une problématique parmi ces {introBanks.problematique.length} propositions :
+                  </div>
+                  {introBanks.problematique.map((opt, idx) => {
+                    const isSelected = introProblematique.trim() === opt.text.trim();
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => {
+                          applyIntroBankChoice('problematique', idx);
+                          setOpenIntroBank(null);
+                        }}
+                        className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-purple-100 border-purple-500 text-purple-950'
+                            : 'bg-white border-slate-200 text-slate-800 hover:border-purple-400 hover:bg-purple-50/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-purple-800">
+                            Choix {idx + 1} • {opt.label}
+                          </span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-purple-700 shrink-0" />}
+                        </div>
+                        <p className="leading-relaxed font-medium">{opt.text}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <textarea
                 rows={2}
                 value={introProblematique}
@@ -1782,25 +2665,66 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
             {/* 4. ANNONCE DU PLAN / SUJET DIVISÉ */}
             <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-2 shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
                   <span>4. Annonce du Plan (Selon le plan : {selectedPlan === 'DIALECTIQUE' ? 'Dialectique' : 'Simple'})</span>
                 </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selectedPlan === 'DIALECTIQUE') {
-                      setIntroAnnoncePlan('Dans un premier temps, nous mettrons en lumière les arguments qui corroborent cette idée, avant d\'examiner dans un second temps les nuances et les réserves qui s\'imposent.');
-                    } else {
-                      setIntroAnnoncePlan(`Dans un premier temps, nous démontrerons que ${currentArg1Simple}, avant d'expliquer dans un second temps que ${currentArg2Simple}.`);
-                    }
-                  }}
-                  className="text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-200 transition font-medium cursor-pointer"
-                >
-                  + Remplir annonce automatique
-                </button>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => cycleIntroBankChoice('plan')}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                    title="Cliquez pour obtenir une autre annonce du plan"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Autre reformulation ({introChoiceIdx.plan + 1}/{introBanks.plan.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenIntroBank((prev) => (prev === 'plan' ? null : 'plan'))}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-950 hover:bg-emerald-100 border border-emerald-200 transition font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Voir les {introBanks.plan.length} choix</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${openIntroBank === 'plan' ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
               </div>
+
+              {openIntroBank === 'plan' && (
+                <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 space-y-1.5">
+                  <div className="text-[11px] font-bold text-emerald-950">
+                    Choisissez une annonce du plan parmi ces {introBanks.plan.length} propositions :
+                  </div>
+                  {introBanks.plan.map((opt, idx) => {
+                    const isSelected = introAnnoncePlan.trim() === opt.text.trim();
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => {
+                          applyIntroBankChoice('plan', idx);
+                          setOpenIntroBank(null);
+                        }}
+                        className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-emerald-100 border-emerald-500 text-emerald-950'
+                            : 'bg-white border-slate-200 text-slate-800 hover:border-emerald-400 hover:bg-emerald-50/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-800">
+                            Choix {idx + 1} • {opt.label}
+                          </span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />}
+                        </div>
+                        <p className="leading-relaxed font-medium">{opt.text}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <textarea
                 rows={2}
                 value={introAnnoncePlan}
@@ -1868,7 +2792,11 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs active:scale-95"
               >
                 <PenTool className="w-3.5 h-3.5 text-slate-950" />
-                <span>Générer 2 Reformulations (Axe 1)</span>
+                <span>
+                  {showReformulations && reformulationStep === 'DEV_AXE1'
+                    ? `Autres Reformulations (Série ${reformulationBatch + 1}/3)`
+                    : 'Générer des Reformulations (Axe 1 • 6 choix)'}
+                </span>
               </button>
             </div>
 
@@ -1917,7 +2845,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     <span>1. Connecteur d'ouverture (Bleu Azur)</span>
                   </label>
                   <div className="flex items-center gap-1 flex-wrap">
-                    {['En premier lieu, ', 'D\'une part, ', 'Pour commencer, ', 'Il est indéniable que '].map((c) => (
+                    {['En premier lieu, ', 'D\'une part, ', 'Tout d\'abord, ', 'Pour commencer, ', 'Il est indéniable que '].map((c) => (
                       <button
                         key={c}
                         type="button"
@@ -1933,15 +2861,63 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 </div>
 
                 {/* 2. Argument de l'élève */}
-                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs">
-                  <div className="flex items-center justify-between mb-1.5">
+                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <label className="text-[11px] font-bold text-slate-800">
                       {selectedPlan === 'DIALECTIQUE' ? '2. Votre Thèse (Argument clair)' : '2. Votre 1er Argument (Clair et bien expliqué)'}
                     </label>
-                    <span className="text-[10px] text-indigo-700 font-semibold bg-indigo-50 px-2 py-0.5 rounded">
-                      {selectedPlan === 'DIALECTIQUE' ? 'Thèse (Axe 1)' : '1er Argument'}
-                    </span>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => cycleDevConclBankChoice('dev1Arg')}
+                        className="text-[10px] px-2 py-1 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                        title="Cliquez pour obtenir une autre reformulation"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Autre ({devConclChoiceIdx.dev1Arg + 1}/{devConclBanks.dev1Arg.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpenDevConclBank((prev) => (prev === 'dev1Arg' ? null : 'dev1Arg'))}
+                        className="text-[10px] px-2 py-1 rounded-md bg-indigo-50 text-indigo-900 hover:bg-indigo-100 border border-indigo-200 transition font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>5 choix</span>
+                        <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'dev1Arg' ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
                   </div>
+
+                  {openDevConclBank === 'dev1Arg' && (
+                    <div className="p-2 rounded-lg bg-indigo-50/70 border border-indigo-200 space-y-1.5">
+                      {devConclBanks.dev1Arg.map((opt, idx) => {
+                        const isSelected = dev1Argument.trim() === opt.text.trim();
+                        return (
+                          <button
+                            key={opt.label + idx}
+                            type="button"
+                            onClick={() => {
+                              applyDevConclBankChoice('dev1Arg', idx);
+                              setOpenDevConclBank(null);
+                            }}
+                            className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-indigo-100 border-indigo-500 text-indigo-950'
+                                : 'bg-white border-slate-200 text-slate-800 hover:border-indigo-400 hover:bg-indigo-50/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-0.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-indigo-700">
+                                Choix {idx + 1} • {opt.label}
+                              </span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-indigo-700 shrink-0" />}
+                            </div>
+                            <p className="leading-relaxed font-medium">{opt.text}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   <textarea
                     rows={2}
                     value={dev1Argument}
@@ -1949,17 +2925,70 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     placeholder={`Exemple : ${selectedPlan === 'DIALECTIQUE' ? subjectAnalysis.these1 : currentArg1Simple}...`}
                     className="w-full p-2.5 bg-slate-50/70 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 outline-none transition"
                   />
-                  <p className="text-[10px] text-slate-500 mt-1">
+                  <p className="text-[10px] text-slate-500">
                     Astuce : Les exemples de l'œuvre ci-contre s'actualisent automatiquement pour suivre votre argument !
                   </p>
                 </div>
 
                 {/* 3. Explication / Justification */}
-                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs">
-                  <label className="text-[11px] font-bold text-purple-900 flex items-center gap-1.5 mb-1.5">
-                    <span className="w-2 h-2 rounded-full bg-purple-600"></span>
-                    <span>3. Justification & Explication du « Pourquoi » (Violet Impérial)</span>
-                  </label>
+                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <label className="text-[11px] font-bold text-purple-900 flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-purple-600"></span>
+                      <span>3. Justification & Explication du « Pourquoi »</span>
+                    </label>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => cycleDevConclBankChoice('dev1Exp')}
+                        className="text-[10px] px-2 py-1 rounded-md bg-purple-600 text-white hover:bg-purple-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                        title="Cliquez pour obtenir une autre justification"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Autre ({devConclChoiceIdx.dev1Exp + 1}/{devConclBanks.dev1Exp.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpenDevConclBank((prev) => (prev === 'dev1Exp' ? null : 'dev1Exp'))}
+                        className="text-[10px] px-2 py-1 rounded-md bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200 transition font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>5 choix</span>
+                        <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'dev1Exp' ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {openDevConclBank === 'dev1Exp' && (
+                    <div className="p-2 rounded-lg bg-purple-50/70 border border-purple-200 space-y-1.5">
+                      {devConclBanks.dev1Exp.map((opt, idx) => {
+                        const isSelected = dev1Explication.trim() === opt.text.trim();
+                        return (
+                          <button
+                            key={opt.label + idx}
+                            type="button"
+                            onClick={() => {
+                              applyDevConclBankChoice('dev1Exp', idx);
+                              setOpenDevConclBank(null);
+                            }}
+                            className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-purple-100 border-purple-500 text-purple-950'
+                                : 'bg-white border-slate-200 text-slate-800 hover:border-purple-400 hover:bg-purple-50/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-0.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-purple-700">
+                                Choix {idx + 1} • {opt.label}
+                              </span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-purple-700 shrink-0" />}
+                            </div>
+                            <p className="leading-relaxed font-medium">{opt.text}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   <textarea
                     rows={2}
                     value={dev1Explication}
@@ -2076,11 +3105,19 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const full = `${dev1Amorce}${dev1Argument} ${dev1Explication} ${dev1Exemple}`.trim();
                   if (!dev1Argument.trim()) {
                     showToast('Veuillez préciser votre argument avant de valider l\'Axe 1.');
                     return;
                   }
+                  const cleanAmorce = dev1Amorce.trim();
+                  let arg = dev1Argument.trim();
+                  if (/que$/i.test(cleanAmorce)) {
+                    arg = arg.replace(/^(il est clair que|on constate facilement que|il faut rappeler avant tout que|de nombreuses personnes reconnaissent que)\s+/i, '');
+                  }
+                  const prefix = /que$/i.test(cleanAmorce)
+                    ? `${cleanAmorce} `
+                    : `${cleanAmorce.replace(/[,;:\s]+$/, '')}, `;
+                  const full = `${prefix}${arg} ${dev1Explication.trim()} ${dev1Exemple.trim()}`.replace(/\s+/g, ' ').trim();
                   handleApplyVariant(full);
                 }}
                 className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
@@ -2118,7 +3155,11 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs active:scale-95"
               >
                 <PenTool className="w-3.5 h-3.5 text-slate-950" />
-                <span>Générer 2 Reformulations (Axe 2)</span>
+                <span>
+                  {showReformulations && reformulationStep === 'DEV_AXE2'
+                    ? `Autres Reformulations (Série ${reformulationBatch + 1}/3)`
+                    : 'Générer des Reformulations (Axe 2 • 6 choix)'}
+                </span>
               </button>
             </div>
 
@@ -2190,17 +3231,65 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 </div>
 
                 {/* 2. Argument Axe 2 */}
-                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs">
-                  <div className="flex items-center justify-between mb-1.5">
+                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <label className="text-[11px] font-bold text-slate-800">
                       {selectedPlan === 'DIALECTIQUE'
                         ? '2. Votre Contre-Argument (Antithèse claire)'
-                        : '2. Votre 2ème Argument (Complémentaire, pour renforcer votre thèse)'}
+                        : '2. Votre 2ème Argument (Complémentaire)'}
                     </label>
-                    <span className="text-[10px] text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded">
-                      {selectedPlan === 'DIALECTIQUE' ? 'Antithèse / Réserve' : '2ème Argument'}
-                    </span>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => cycleDevConclBankChoice('dev2Arg')}
+                        className="text-[10px] px-2 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                        title="Cliquez pour obtenir une autre reformulation"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Autre ({devConclChoiceIdx.dev2Arg + 1}/{devConclBanks.dev2Arg.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpenDevConclBank((prev) => (prev === 'dev2Arg' ? null : 'dev2Arg'))}
+                        className="text-[10px] px-2 py-1 rounded-md bg-amber-50 text-amber-950 hover:bg-amber-100 border border-amber-200 transition font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>5 choix</span>
+                        <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'dev2Arg' ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
                   </div>
+
+                  {openDevConclBank === 'dev2Arg' && (
+                    <div className="p-2 rounded-lg bg-amber-50/70 border border-amber-200 space-y-1.5">
+                      {devConclBanks.dev2Arg.map((opt, idx) => {
+                        const isSelected = dev2Argument.trim() === opt.text.trim();
+                        return (
+                          <button
+                            key={opt.label + idx}
+                            type="button"
+                            onClick={() => {
+                              applyDevConclBankChoice('dev2Arg', idx);
+                              setOpenDevConclBank(null);
+                            }}
+                            className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-amber-100 border-amber-500 text-amber-950'
+                                : 'bg-white border-slate-200 text-slate-800 hover:border-amber-400 hover:bg-amber-50/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-0.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                                Choix {idx + 1} • {opt.label}
+                              </span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-amber-700 shrink-0" />}
+                            </div>
+                            <p className="leading-relaxed font-medium">{opt.text}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   <textarea
                     rows={2}
                     value={dev2Argument}
@@ -2208,17 +3297,70 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     placeholder={`Exemple : ${selectedPlan === 'DIALECTIQUE' ? subjectAnalysis.these2 : currentArg2Simple}...`}
                     className="w-full p-2.5 bg-slate-50/70 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-amber-600 focus:ring-2 focus:ring-amber-100 outline-none transition"
                   />
-                  <p className="text-[10px] text-slate-500 mt-1">
+                  <p className="text-[10px] text-slate-500">
                     Astuce : Les exemples de l'œuvre ci-contre suivent automatiquement votre argument !
                   </p>
                 </div>
 
                 {/* 3. Justification */}
-                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs">
-                  <label className="text-[11px] font-bold text-purple-900 flex items-center gap-1.5 mb-1.5">
-                    <span className="w-2 h-2 rounded-full bg-purple-600"></span>
-                    <span>3. Justification & Explication du « Pourquoi » (Violet Impérial)</span>
-                  </label>
+                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <label className="text-[11px] font-bold text-purple-900 flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-purple-600"></span>
+                      <span>3. Justification & Explication du « Pourquoi »</span>
+                    </label>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => cycleDevConclBankChoice('dev2Exp')}
+                        className="text-[10px] px-2 py-1 rounded-md bg-purple-600 text-white hover:bg-purple-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                        title="Cliquez pour obtenir une autre justification"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Autre ({devConclChoiceIdx.dev2Exp + 1}/{devConclBanks.dev2Exp.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpenDevConclBank((prev) => (prev === 'dev2Exp' ? null : 'dev2Exp'))}
+                        className="text-[10px] px-2 py-1 rounded-md bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200 transition font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>5 choix</span>
+                        <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'dev2Exp' ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {openDevConclBank === 'dev2Exp' && (
+                    <div className="p-2 rounded-lg bg-purple-50/70 border border-purple-200 space-y-1.5">
+                      {devConclBanks.dev2Exp.map((opt, idx) => {
+                        const isSelected = dev2Explication.trim() === opt.text.trim();
+                        return (
+                          <button
+                            key={opt.label + idx}
+                            type="button"
+                            onClick={() => {
+                              applyDevConclBankChoice('dev2Exp', idx);
+                              setOpenDevConclBank(null);
+                            }}
+                            className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-purple-100 border-purple-500 text-purple-950'
+                                : 'bg-white border-slate-200 text-slate-800 hover:border-purple-400 hover:bg-purple-50/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-0.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-purple-700">
+                                Choix {idx + 1} • {opt.label}
+                              </span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-purple-700 shrink-0" />}
+                            </div>
+                            <p className="leading-relaxed font-medium">{opt.text}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   <textarea
                     rows={2}
                     value={dev2Explication}
@@ -2331,11 +3473,12 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const full = `${dev2Amorce}${dev2Argument} ${dev2Explication} ${dev2Exemple}`.trim();
                   if (!dev2Argument.trim()) {
                     showToast('Veuillez préciser votre argument avant de valider l\'Axe 2.');
                     return;
                   }
+                  const cleanAmorce = dev2Amorce.trim().replace(/[,;:\s]+$/, '');
+                  const full = `${cleanAmorce}, ${dev2Argument.trim()} ${dev2Explication.trim()} ${dev2Exemple.trim()}`.replace(/\s+/g, ' ').trim();
                   handleApplyVariant(full);
                 }}
                 className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
@@ -2373,7 +3516,11 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs active:scale-95"
               >
                 <PenTool className="w-3.5 h-3.5 text-slate-950" />
-                <span>Générer 2 Reformulations (Conclusion)</span>
+                <span>
+                  {showReformulations && reformulationStep === 'CONCL'
+                    ? `Autres Reformulations (Série ${reformulationBatch + 1}/3)`
+                    : 'Générer des Reformulations (Conclusion • 6 choix)'}
+                </span>
               </button>
             </div>
 
@@ -2385,8 +3532,8 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
               </label>
               <div className="flex items-center gap-1 flex-wrap">
                 {(selectedPlan === 'SIMPLE'
-                  ? ['D\'après ce qui précède, je confirme tenacement que ', 'En définitive, ', 'Au terme de cette réflexion, ', 'En somme, ']
-                  : ['En définitive, ', 'En somme, ', 'Au terme de cette réflexion, ', 'Pour conclure, ']
+                  ? ['D\'après ce qui précède, je confirme que ', 'En définitive, ', 'Au terme de cette réflexion, ', 'En somme, ', 'En conclusion, ']
+                  : ['En définitive, ', 'En somme, ', 'Au terme de cette réflexion, ', 'Pour conclure, ', 'En conclusion, ']
                 ).map((c) => (
                   <button
                     key={c}
@@ -2404,11 +3551,67 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
             {/* 2. Point de vue personnel argumenté */}
             <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-2 shadow-2xs">
-              <label className="text-xs font-bold text-slate-800">
-                {selectedPlan === 'DIALECTIQUE'
-                  ? '2. Synthèse & Prise de position personnelle nuancée (Langage simple)'
-                  : '2. Réaffirmation ferme et tenace de votre point de vue (Sans nuance)'}
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <label className="text-xs font-bold text-slate-800">
+                  {selectedPlan === 'DIALECTIQUE'
+                    ? '2. Synthèse & Prise de position personnelle nuancée (Langage simple)'
+                    : '2. Réaffirmation ferme de votre point de vue (Sans nuance)'}
+                </label>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => cycleDevConclBankChoice('conclPvd')}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-rose-600 text-white hover:bg-rose-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                    title="Cliquez pour obtenir une autre synthèse de conclusion"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Autre reformulation ({devConclChoiceIdx.conclPvd + 1}/{devConclBanks.conclPvd.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenDevConclBank((prev) => (prev === 'conclPvd' ? null : 'conclPvd'))}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-rose-50 text-rose-950 hover:bg-rose-100 border border-rose-200 transition font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Voir les {devConclBanks.conclPvd.length} choix</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'conclPvd' ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </div>
+
+              {openDevConclBank === 'conclPvd' && (
+                <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200 space-y-1.5">
+                  <div className="text-[11px] font-bold text-rose-950">
+                    Choisissez une synthèse personnelle parmi ces {devConclBanks.conclPvd.length} propositions :
+                  </div>
+                  {devConclBanks.conclPvd.map((opt, idx) => {
+                    const isSelected = conclPointDeVue.trim() === opt.text.trim();
+                    return (
+                      <button
+                        key={opt.label + idx}
+                        type="button"
+                        onClick={() => {
+                          applyDevConclBankChoice('conclPvd', idx);
+                          setOpenDevConclBank(null);
+                        }}
+                        className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-rose-100 border-rose-500 text-rose-950'
+                            : 'bg-white border-slate-200 text-slate-800 hover:border-rose-400 hover:bg-rose-50/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-rose-800">
+                            Choix {idx + 1} • {opt.label}
+                          </span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-rose-700 shrink-0" />}
+                        </div>
+                        <p className="leading-relaxed font-medium">{opt.text}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <textarea
                 rows={2}
                 value={conclPointDeVue}
@@ -2424,9 +3627,65 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
             {/* 3. Ouverture */}
             <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-2 shadow-2xs">
-              <label className="text-xs font-bold text-amber-900">
-                3. Éventuelle Ouverture (Question ou perspective d'avenir)
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <label className="text-xs font-bold text-amber-900">
+                  3. Éventuelle Ouverture (Question ou perspective d'avenir)
+                </label>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => cycleDevConclBankChoice('conclOuv')}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 transition font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
+                    title="Cliquez pour obtenir une autre phrase d'ouverture"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Autre reformulation ({devConclChoiceIdx.conclOuv + 1}/{devConclBanks.conclOuv.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenDevConclBank((prev) => (prev === 'conclOuv' ? null : 'conclOuv'))}
+                    className="text-[11px] px-2.5 py-1 rounded-md bg-amber-50 text-amber-950 hover:bg-amber-100 border border-amber-200 transition font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Voir les {devConclBanks.conclOuv.length} choix</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'conclOuv' ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </div>
+
+              {openDevConclBank === 'conclOuv' && (
+                <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 space-y-1.5">
+                  <div className="text-[11px] font-bold text-amber-950">
+                    Choisissez une ouverture parmi ces {devConclBanks.conclOuv.length} propositions :
+                  </div>
+                  {devConclBanks.conclOuv.map((opt, idx) => {
+                    const isSelected = conclOuverture.trim() === opt.text.trim();
+                    return (
+                      <button
+                        key={opt.label + idx}
+                        type="button"
+                        onClick={() => {
+                          applyDevConclBankChoice('conclOuv', idx);
+                          setOpenDevConclBank(null);
+                        }}
+                        className={`w-full text-left p-2 rounded-lg border text-xs transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-amber-100 border-amber-500 text-amber-950'
+                            : 'bg-white border-slate-200 text-slate-800 hover:border-amber-400 hover:bg-amber-50/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                            Choix {idx + 1} • {opt.label}
+                          </span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-amber-700 shrink-0" />}
+                        </div>
+                        <p className="leading-relaxed font-medium">{opt.text}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <textarea
                 rows={2}
                 value={conclOuverture}
@@ -2448,16 +3707,19 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const rawPvd = conclPointDeVue.trim() || (selectedPlan === 'SIMPLE' ? subjectAnalysis.conclusionFerme : (subjectAnalysis.syntheseDialectique || `l'épanouissement humain réside dans un équilibre fécond entre ces deux impératifs`));
-                  const cleanPvd = rawPvd
+                  const rawPvd = conclPointDeVue.trim() || (selectedPlan === 'SIMPLE' ? currentConclusionFerme : (subjectAnalysis.syntheseDialectique || `il faut trouver un juste équilibre entre ces deux exigences`));
+                  let prefix = conclBilan.trim();
+                  let cleanPvd = rawPvd
                     .replace(/^d['’]après ce qui précède,?\s*/i, '')
                     .replace(/^je confirme tenacement (que\s*)?/i, '')
                     .replace(/^je confirme (que\s*)?/i, '')
                     .replace(/^que\s+/i, '')
                     .trim();
 
-                  let prefix = conclBilan.trim();
-                  if (prefix.endsWith('que')) {
+                  if (/que$/i.test(prefix)) {
+                    cleanPvd = cleanPvd
+                      .replace(/^(les arguments présentés confirment clairement que|je reste pleinement convaincu que|il ne fait aucun doute que|tout ce qui précède montre sans hésitation que|mon point de vue reste ferme\s*:\s*je suis persuadé que)\s+/i, '')
+                      .trim();
                     prefix += ' ';
                   } else if (!prefix.endsWith(',') && !prefix.endsWith('.')) {
                     prefix += ', ';
@@ -2465,8 +3727,8 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     prefix += ' ';
                   }
 
-                  const endPunct = cleanPvd.endsWith('.') ? '' : '.';
-                  const full = `${prefix}${cleanPvd}${endPunct} ${conclOuverture.trim()}`.trim();
+                  const endPunct = /[.!?]$/.test(cleanPvd) ? '' : '.';
+                  const full = `${prefix}${cleanPvd}${endPunct} ${conclOuverture.trim()}`.replace(/\s+/g, ' ').trim();
                   handleApplyVariant(full);
                 }}
                 className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
@@ -2517,35 +3779,63 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         )}
 
         {/* ======================================================== */}
-        {/* MODALE LUMINEUSE DES 2 VARIANTES DE REFORMULATION        */}
+        {/* MODALE LUMINEUSE DES VARIANTES DE REFORMULATION (6 CHOIX) */}
         {/* ======================================================== */}
         {showReformulations && (
           <div className="mt-5 p-5 rounded-2xl bg-white border-2 border-amber-400 shadow-2xl animate-fade-in space-y-4 text-slate-800">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg bg-amber-100 flex items-center justify-center text-amber-700">
                   <PenTool className="w-4 h-4 text-amber-600" />
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 font-outfit">
-                    Choisissez votre Variante de Reformulation (Arguments Clairs & Bien Expliqués)
+                    Choisissez votre Variante de Reformulation (6 choix • Série {reformulationBatch + 1}/3)
                   </h4>
                   <p className="text-[11px] text-slate-500">
-                    Chaque formule explique clairement le « pourquoi » avec un langage simple, sans jargon pompeux.
+                    Cliquez sur « Autres reformulations » ou changez de série pour découvrir 6 formulations complètes différentes.
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowReformulations(false)}
-                className="text-xs text-slate-500 hover:text-slate-800 font-bold p-1 rounded-md hover:bg-slate-100 cursor-pointer"
-              >
-                ✕ Fermer
-              </button>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[0, 1, 2].map((bIdx) => (
+                  <button
+                    key={bIdx}
+                    type="button"
+                    onClick={() => reformulationStep && generateTwoVariants(reformulationStep, bIdx)}
+                    className={`text-[11px] px-2.5 py-1 rounded-md border font-semibold transition cursor-pointer ${
+                      reformulationBatch === bIdx
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    Série {bIdx + 1}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    reformulationStep &&
+                    generateTwoVariants(reformulationStep, (reformulationBatch + 1) % 3)
+                  }
+                  className="text-[11px] px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold flex items-center gap-1 transition cursor-pointer shadow-2xs"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Autres reformulations</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowReformulations(false)}
+                  className="text-xs text-slate-500 hover:text-slate-800 font-bold p-1 rounded-md hover:bg-slate-100 cursor-pointer"
+                >
+                  ✕ Fermer
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* VARIANTE 1 */}
+              {/* VARIANTE A */}
               <div
                 onClick={() => setSelectedVariante('A')}
                 className={`p-4 rounded-xl border-2 transition cursor-pointer ${
@@ -2554,24 +3844,24 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     : 'border-slate-200 bg-slate-50/60 hover:border-blue-300 hover:bg-white'
                 }`}
               >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
-                    <span>Variante 1 : « Clarté & Simplicité Directe »</span>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5 leading-snug">
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0"></span>
+                    <span>{varianteMeta.titleA}</span>
                   </span>
                   {selectedVariante === 'A' && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white">Choisie</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white shrink-0">Choisie</span>
                   )}
                 </div>
                 <p className="text-xs text-slate-800 leading-relaxed font-newsreader italic mb-3">
                   « {varianteA} »
                 </p>
                 <div className="text-[10px] text-slate-500 font-medium">
-                  Style limpide, argument direct et bien expliqué, vocabulaire simple et fort.
+                  {varianteMeta.descA}
                 </div>
               </div>
 
-              {/* VARIANTE 2 */}
+              {/* VARIANTE B */}
               <div
                 onClick={() => setSelectedVariante('B')}
                 className={`p-4 rounded-xl border-2 transition cursor-pointer ${
@@ -2583,13 +3873,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5 leading-snug">
                     <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
-                    <span>
-                      {reformulationStep === 'INTRO'
-                        ? isGeneralSociety
-                          ? 'Variante 2 : « Style Fluide & Naturel »'
-                          : 'Variante 2 : « Lien Direct avec l\'Œuvre »'
-                        : 'Variante 2 : « Style Fluide & Équilibré »'}
-                    </span>
+                    <span>{varianteMeta.titleB}</span>
                   </span>
                   {selectedVariante === 'B' && (
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500 text-slate-950 shrink-0">Choisie</span>
@@ -2599,11 +3883,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                   « {varianteB} »
                 </p>
                 <div className="text-[10px] text-slate-500 font-medium">
-                  {reformulationStep === 'INTRO'
-                    ? isGeneralSociety
-                      ? 'Amorce générale et souple, langage simple et clair, problématique directe.'
-                      : 'Amorce liée à l\'œuvre (« Quand on plonge... »), langage clair et fluide.'
-                    : 'Formulation claire, fluide et bien structurée, sans lourdeur inutile.'}
+                  {varianteMeta.descB}
                 </div>
               </div>
             </div>
