@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   BookOpen,
   CheckCircle,
@@ -352,7 +352,7 @@ function analyzeSubjectText(rawSubject: string, subjectItem?: RegionalSubject | 
     lower.includes('refuser toute aide') ||
     ((lower.includes('bonté') || lower.includes('générosité')) && (lower.includes('aide') || lower.includes('autrui')))
   ) {
-    themeName = 'l\'ingratitude face à la bonté et le fait d\'aider les autres';
+    themeName = 'la bonté et l\'entraide face à l\'ingratitude';
     these1 = 'il faut continuer à aider les autres même si certaines personnes se montrent ingrates';
     these1Explication = 'En effet, on fait le bien par bonté et par devoir humain, pas seulement pour être remercié, et la faute d\'un seul ingrat ne doit pas punir les gens honnêtes.';
     these2 = 'une trahison ou une grande ingratitude peut blesser une personne généreuse et la pousser à devenir méfiante';
@@ -770,6 +770,23 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  // État du menu déroulant personnalisé "Œuvre liée" (garantit une lisibilité parfaite sur tous les navigateurs)
+  const [showOeuvreDropdown, setShowOeuvreDropdown] = useState<boolean>(false);
+  const oeuvreDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        oeuvreDropdownRef.current &&
+        !oeuvreDropdownRef.current.contains(event.target as Node)
+      ) {
+        setShowOeuvreDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   // 1. Détection dynamique des exemples adaptés à l'argument du candidat pour l'Axe 1
   const matchingAxe1 = useMemo(() => {
     return findExamplesMatchingArgument(
@@ -779,14 +796,27 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     );
   }, [dev1Argument, selectedOeuvre, selectedPlan, currentArg1Simple, subjectAnalysis.these1]);
 
-  // 2. Détection dynamique des exemples adaptés à l'argument du candidat pour l'Axe 2
+  // 2. Détection dynamique des exemples adaptés à l'argument du candidat pour l'Axe 2 (en évitant de répéter l'exemple de l'Axe 1)
   const matchingAxe2 = useMemo(() => {
-    return findExamplesMatchingArgument(
+    const rawMatch = findExamplesMatchingArgument(
       dev2Argument || (selectedPlan === 'SIMPLE' ? currentArg2Simple : subjectAnalysis.these2),
       selectedOeuvre,
       selectedPlan === 'DIALECTIQUE' ? 'antithese' : 'these'
     );
-  }, [dev2Argument, selectedOeuvre, selectedPlan, currentArg2Simple, subjectAnalysis.these2]);
+    const axe1Id = matchingAxe1.bestMatch?.id;
+    if (axe1Id && rawMatch.bestMatch && rawMatch.bestMatch.id === axe1Id) {
+      const combined = [...rawMatch.exactMatches, ...rawMatch.otherExamples];
+      const distinct = combined.find((ex) => ex.id !== axe1Id);
+      if (distinct) {
+        return {
+          ...rawMatch,
+          bestMatch: distinct,
+          exactMatches: [distinct, ...rawMatch.exactMatches.filter((ex) => ex.id !== distinct.id && ex.id !== axe1Id)],
+        };
+      }
+    }
+    return rawMatch;
+  }, [dev2Argument, selectedOeuvre, selectedPlan, currentArg2Simple, subjectAnalysis.these2, matchingAxe1]);
 
   // Modèles d'arguments clairs et bien expliqués en langage simple pour l'Axe 1 et l'Axe 2
   const modelArgsAxe1 = useMemo(() => {
@@ -899,23 +929,36 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           );
         }
       } else {
-        // ŒUVRE AU PROGRAMME SÉLECTIONNÉE : Forcer une liaison claire et fluide avec l'œuvre choisie, en langage simple
+        // ŒUVRE AU PROGRAMME SÉLECTIONNÉE : Forcer une liaison claire, concrète et fluide avec l'œuvre choisie
+        const isIngratitudeTopic =
+          subjectAnalysis.themeName.includes('ingratitude') ||
+          sujet.toLowerCase().includes('abdelkader') ||
+          sujet.toLowerCase().includes('moulay larbi');
+        const introHookA =
+          isIngratitudeTopic && selectedOeuvre === 'La Boîte à Merveilles'
+            ? `Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui, comme dans la vie de tous les jours, la bonté et l'entraide sont des valeurs essentielles, même lorsqu'elles se heurtent à l'ingratitude, comme le montre l'histoire de Moulay Larbi et d'Abdelkader.`
+            : `Dans ${oeuvreFullLabel}, comme dans la vie de tous les jours, ${theme} occupe une place centrale et suscite des avis partagés.`;
+        const introHookB =
+          isIngratitudeTopic && selectedOeuvre === 'La Boîte à Merveilles'
+            ? `Quand on plonge dans la lecture de La Boîte à Merveilles d'Ahmed Sefrioui, on découvre combien la solidarité compte dans la société, même si la générosité est parfois mal récompensée.`
+            : `Quand on plonge dans la lecture de ${oeuvreReadingLabel}, on remarque vite que ${theme} tient une place importante dans la vie des personnages comme dans notre société.`;
+
         if (selectedPlan === 'DIALECTIQUE') {
           setVarianteA(
-            `Dans ${oeuvreFullLabel}, comme dans la vie de tous les jours, la question liée ${contractPreposition('à', theme)} partage les avis. Si certains pensent que ${t1}, d'autres estiment au contraire que ${t2}. Dès lors, ${qCentral} ?`
+            `${introHookA} Si certains pensent que ${t1}, d'autres estiment au contraire que ${t2}. Dès lors, ${qCentral} ?`
           );
           setVarianteB(
-            `Quand on plonge dans la lecture de ${oeuvreReadingLabel}, on remarque vite que le sujet ${contractPreposition('de', theme)} fait débat. D'un côté, certains défendent l'idée que ${t1} ; d'un autre côté, d'autres affirment que ${t2}. On peut alors se demander : ${qCentral} ?`
+            `${introHookB} D'un côté, certains défendent l'idée que ${t1} ; d'un autre côté, d'autres affirment que ${t2}. On peut alors se demander : ${qCentral} ?`
           );
         } else {
           const avis = cleanThesisClause(currentSimpleAvis);
           const qSimple = cleanQuestionSentence(currentQuestionSimple);
 
           setVarianteA(
-            `Dans ${oeuvreFullLabel}, comme dans notre vie quotidienne, la question liée ${contractPreposition('à', theme)} mérite qu'on y réfléchisse. Pour ma part, je pense clairement que ${avis}. Dès lors, ${qSimple} ?`
+            `${introHookA} Pour ma part, je pense clairement que ${avis}. Dès lors, ${qSimple} ?`
           );
           setVarianteB(
-            `Quand on plonge dans la lecture de ${oeuvreReadingLabel}, on voit bien combien le sujet ${contractPreposition('de', theme)} est important dans la vie humaine. En ce qui me concerne, je suis convaincu que ${avis}. Dès lors, ${qSimple} ?`
+            `${introHookB} En ce qui me concerne, je suis convaincu que ${avis}. Dès lors, ${qSimple} ?`
           );
         }
       }
@@ -936,7 +979,11 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       const finalEx = rawEx || (matchingAxe1.bestMatch ? matchingAxe1.bestMatch.phraseComplete : defaultEx1);
       const cleanFinalEx1 = finalEx.replace(/[.,;:]+$/, '').trim();
 
-      const cleanAmorce1 = dev1Amorce.replace(/^(en\s+premier\s+lieu,\s*)+/i, 'En premier lieu, ').trim() + ' ';
+      const cleanAmorce1 =
+        (dev1Amorce || 'En premier lieu')
+          .replace(/^(en\s+premier\s+lieu,?\s*)+/i, 'En premier lieu')
+          .replace(/[,;:\s]+$/, '')
+          .trim() + ', ';
 
       // Variante 1 : Clarté & Simplicité directe
       setVarianteA(
@@ -952,18 +999,13 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       const rawExpl = dev2Explication.trim();
       const rawEx = dev2Exemple.trim();
 
-      // Nettoyer rigoureusement l'amorce pour éliminer tout double connecteur ("Cependant, en revanche,")
-      let cleanAmorce2 = dev2Amorce.trim();
-      cleanAmorce2 = cleanAmorce2.replace(/^(cependant,?\s*en\s+revanche,?\s*|en\s+revanche,?\s*cependant,?\s*)/i, 'Cependant, ');
-      cleanAmorce2 = cleanAmorce2.replace(/^(d'autre\s+part,?\s*en\s+second\s+lieu,?\s*)/i, "D'autre part, ");
-      cleanAmorce2 = cleanAmorce2.replace(/^(d'autre\s+part,?\s*en\s+revanche,?\s*)/i, "D'autre part, ");
-      cleanAmorce2 = cleanAmorce2.replace(/^(toutefois,?\s*cependant,?\s*)/i, 'Toutefois, ');
-      if (!cleanAmorce2.endsWith(',') && !cleanAmorce2.endsWith('.')) {
-        cleanAmorce2 += ',';
-      }
-      if (!cleanAmorce2.endsWith(' ')) {
-        cleanAmorce2 += ' ';
-      }
+      // Nettoyer rigoureusement l'amorce pour éliminer tout double connecteur et toute double virgule ("Cependant,,")
+      let cleanAmorce2 = (dev2Amorce || (selectedPlan === 'DIALECTIQUE' ? 'Cependant' : "D'autre part")).trim();
+      cleanAmorce2 = cleanAmorce2.replace(/^(cependant,?\s*en\s+revanche,?\s*|en\s+revanche,?\s*cependant,?\s*)/i, 'Cependant');
+      cleanAmorce2 = cleanAmorce2.replace(/^(d'autre\s+part,?\s*en\s+second\s+lieu,?\s*)/i, "D'autre part");
+      cleanAmorce2 = cleanAmorce2.replace(/^(d'autre\s+part,?\s*en\s+revanche,?\s*)/i, "D'autre part");
+      cleanAmorce2 = cleanAmorce2.replace(/^(toutefois,?\s*cependant,?\s*)/i, 'Toutefois');
+      cleanAmorce2 = cleanAmorce2.replace(/[,;:\s]+$/, '').trim() + ', ';
 
       if (selectedPlan === 'DIALECTIQUE') {
         const finalArg = rawArg || t2;
@@ -1129,21 +1171,55 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Sélection de l'œuvre intégrale pour le sujet */}
-          <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs shadow-2xs">
-            <BookOpen className="w-3.5 h-3.5 text-blue-600" />
-            <span className="font-semibold text-slate-700">Œuvre liée :</span>
-            <select
-              value={selectedOeuvre}
-              onChange={(e) => setSelectedOeuvre(e.target.value)}
-              className="font-bold text-blue-900 bg-transparent outline-none cursor-pointer"
+          {/* Sélection de l'œuvre intégrale pour le sujet (menu personnalisé haute lisibilité) */}
+          <div ref={oeuvreDropdownRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setShowOeuvreDropdown((prev) => !prev)}
+              className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs shadow-2xs transition cursor-pointer"
+              aria-haspopup="listbox"
+              aria-expanded={showOeuvreDropdown}
             >
-              {Object.keys(OEUVRES_DATA).map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
+              <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span className="font-semibold text-slate-700">Œuvre liée :</span>
+              <span className="font-bold text-blue-950">{selectedOeuvre}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-600 transition-transform ${
+                  showOeuvreDropdown ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {showOeuvreDropdown && (
+              <div
+                role="listbox"
+                className="absolute right-0 mt-1.5 w-64 bg-white border border-slate-300 rounded-xl shadow-xl py-1.5 z-50"
+              >
+                {Object.keys(OEUVRES_DATA).map((o) => {
+                  const isSelected = o === selectedOeuvre;
+                  return (
+                    <button
+                      key={o}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        setSelectedOeuvre(o);
+                        setShowOeuvreDropdown(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-blue-50 text-blue-950 font-bold'
+                          : 'bg-white text-slate-900 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{o}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-blue-700 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <button
@@ -1552,14 +1628,34 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     <>
                       <button
                         type="button"
-                        onClick={() => setIntroAccroche(`Quand on plonge dans la lecture de ${oeuvreReadingLabel}, on remarque vite que la question liée ${contractPreposition('à', subjectAnalysis.themeName)} occupe une place importante. `)}
+                        onClick={() => {
+                          const isIngratitude =
+                            subjectAnalysis.themeName.includes('ingratitude') ||
+                            sujet.toLowerCase().includes('abdelkader') ||
+                            sujet.toLowerCase().includes('moulay larbi');
+                          setIntroAccroche(
+                            isIngratitude && selectedOeuvre === 'La Boîte à Merveilles'
+                              ? `Quand on plonge dans la lecture de La Boîte à Merveilles d'Ahmed Sefrioui, on découvre combien la solidarité compte dans la société, même si la générosité se heurte parfois à l'ingratitude. `
+                              : `Quand on plonge dans la lecture de ${oeuvreReadingLabel}, on remarque vite que ${subjectAnalysis.themeName} tient une place importante dans la vie des personnages comme dans notre société. `
+                          );
+                        }}
                         className="text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200 transition font-medium cursor-pointer"
                       >
                         + « Quand on plonge dans la lecture... »
                       </button>
                       <button
                         type="button"
-                        onClick={() => setIntroAccroche(`Dans ${oeuvreFullLabel}, comme dans la vie de tous les jours, le sujet ${contractPreposition('de', subjectAnalysis.themeName)} mérite qu'on y réfléchisse. `)}
+                        onClick={() => {
+                          const isIngratitude =
+                            subjectAnalysis.themeName.includes('ingratitude') ||
+                            sujet.toLowerCase().includes('abdelkader') ||
+                            sujet.toLowerCase().includes('moulay larbi');
+                          setIntroAccroche(
+                            isIngratitude && selectedOeuvre === 'La Boîte à Merveilles'
+                              ? `Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui, comme dans la vie de tous les jours, la bonté et l'entraide sont des valeurs essentielles, même lorsqu'elles sont mal récompensées, comme le montre l'histoire de Moulay Larbi et d'Abdelkader. `
+                              : `Dans ${oeuvreFullLabel}, comme dans la vie de tous les jours, ${subjectAnalysis.themeName} occupe une place essentielle dans les relations humaines. `
+                          );
+                        }}
                         className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition font-medium cursor-pointer"
                       >
                         + Dans l'œuvre...
