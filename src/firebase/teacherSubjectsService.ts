@@ -81,6 +81,19 @@ export async function signInTeacherWithGoogle(): Promise<{
         message: 'Le navigateur a bloqué la fenêtre de connexion Google. Veuillez autoriser les pop-ups puis réessayer.',
       };
     }
+    if (code === 'auth/unauthorized-domain') {
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'ce domaine';
+      return {
+        success: false,
+        message: `Le domaine « ${currentHost} » n'est pas encore autorisé dans Firebase Authentication. Ajoutez « ${currentHost} » dans Firebase Console → Authentication → Settings → Authorized domains, puis réessayez.`,
+      };
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return {
+        success: false,
+        message: 'La connexion Google n’est pas activée dans Firebase Authentication. Activez le fournisseur Google dans Firebase Console.',
+      };
+    }
     return {
       success: false,
       message: `Erreur de connexion Google : ${error?.message || 'veuillez réessayer.'}`,
@@ -187,6 +200,7 @@ export function subscribeToFirestoreSubjects(
         };
       });
 
+      // Les sujets les plus récemment déposés ou modifiés apparaissent en premier
       items.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
       onUpdate(items);
     },
@@ -280,6 +294,7 @@ export async function deleteTeacherSubjectInFirestore(
     }
   }
 
+  // Pour un sujet par défaut de la plateforme, on enregistre un marqueur isDeleted: true afin qu'il soit masqué pour tous les candidats
   let exists = false;
   try {
     const existingSnap = await getDoc(docRef);
