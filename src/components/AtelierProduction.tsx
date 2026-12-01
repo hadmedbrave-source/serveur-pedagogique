@@ -1146,11 +1146,11 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   const oeuvreActiveData = OEUVRES_DATA[selectedOeuvre] || OEUVRES_DATA['La Boîte à Merveilles'];
 
   return (
-    <div className="mb-6 bg-white border-2 border-rose-300 rounded-2xl text-slate-800 shadow-xl overflow-hidden transition-all animate-fade-in font-sans">
+    <div className="mb-6 bg-white border-2 border-rose-300 rounded-2xl text-slate-800 shadow-xl transition-all animate-fade-in font-sans">
       {/* ======================================================== */}
       {/* 1. BARRE DE TITRE SUPÉRIEURE (COULEUR ROSE AVEC SYMBOLE D'ATELIER) */}
       {/* ======================================================== */}
-      <div className="p-3.5 sm:p-4 bg-rose-50 border-b border-rose-200 flex flex-wrap items-center justify-between gap-3 text-rose-950">
+      <div className="p-3.5 sm:p-4 bg-rose-50 border-b border-rose-200 rounded-t-2xl flex flex-wrap items-center justify-between gap-3 text-rose-950">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-rose-100 border border-rose-300 flex items-center justify-center text-rose-800 shadow-2xs">
             <Wrench className="w-5 h-5 text-rose-700" />
@@ -1193,7 +1193,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
             {showOeuvreDropdown && (
               <div
                 role="listbox"
-                className="absolute right-0 mt-1.5 w-64 bg-white border border-slate-300 rounded-xl shadow-xl py-1.5 z-50"
+                className="absolute left-0 mt-1.5 min-w-full w-64 bg-white border-2 border-slate-300 rounded-xl shadow-2xl py-1.5 z-50"
               >
                 {Object.keys(OEUVRES_DATA).map((o) => {
                   const isSelected = o === selectedOeuvre;
