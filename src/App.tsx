@@ -38,7 +38,12 @@ import {
   Wrench,
   Hammer,
 } from 'lucide-react';
-import { AtelierProduction } from './components/AtelierProduction';
+import {
+  AtelierProduction,
+  SubjectAnalysis,
+  atelierAiAnalysisCache,
+  buildAtelierAnalysisCacheKey,
+} from './components/AtelierProduction';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { auth } from './firebase/config';
 import {
@@ -389,13 +394,87 @@ export default function App() {
   const [isSansConclusion, setIsSansConclusion] = useState(false);
   const [isQuestionDeviation, setIsQuestionDeviation] = useState(false);
   const [detectedPlanType, setDetectedPlanType] = useState<'SIMPLE' | 'ANALYTIQUE' | 'DIALECTIQUE' | ''>('SIMPLE');
-  // Sujet validé par l'élève : si validé, affiché en gras sans zone de rédaction
+  // Sujet validé par l'élève : si validé, affiché en gras sans zone de rédaction + analysé par IA
   const [isSubjectValidated, setIsSubjectValidated] = useState<boolean>(false);
+  const [validatedSubjectAiAnalysis, setValidatedSubjectAiAnalysis] = useState<SubjectAnalysis | null>(null);
+  const [isAnalyzingValidatedSubject, setIsAnalyzingValidatedSubject] = useState<boolean>(false);
+  const [validatedSubjectAiError, setValidatedSubjectAiError] = useState<string | null>(null);
+  const [validatedSubjectReanalyzeTick, setValidatedSubjectReanalyzeTick] = useState<number>(0);
 
   // État de l'Atelier de Production (rédaction guidée et scaffolding)
   const [showAtelier, setShowAtelier] = useState<boolean>(false);
   const [atelierSubjectWarning, setAtelierSubjectWarning] = useState<string | null>(null);
   const [duplexOptimizedHtml, setDuplexOptimizedHtml] = useState<string>('');
+
+  // Analyse automatique par IA dès que le sujet est validé (détection précise du thème, de l'œuvre, des thèses et des exemples)
+  useEffect(() => {
+    const cleanSujet = (sujet || '').trim();
+    if (!isSubjectValidated || cleanSujet.length < 10) {
+      setValidatedSubjectAiAnalysis(null);
+      setIsAnalyzingValidatedSubject(false);
+      setValidatedSubjectAiError(null);
+      return;
+    }
+
+    const cacheKey = buildAtelierAnalysisCacheKey(cleanSujet, activeSubjectItem?.titre, activeSubjectItem?.oeuvre);
+    if (validatedSubjectReanalyzeTick === 0 && atelierAiAnalysisCache.has(cacheKey)) {
+      setValidatedSubjectAiAnalysis(atelierAiAnalysisCache.get(cacheKey)!);
+      setIsAnalyzingValidatedSubject(false);
+      setValidatedSubjectAiError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    const runAnalysis = async () => {
+      setIsAnalyzingValidatedSubject(true);
+      setValidatedSubjectAiError(null);
+      try {
+        const res = await fetch('/api/analyze-atelier-subject', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            sujet: cleanSujet,
+            titre: activeSubjectItem?.titre || '',
+            oeuvre: activeSubjectItem?.oeuvre || '',
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!active) return;
+
+        if (res.ok && data?.success && data?.analysis) {
+          const fullResult: SubjectAnalysis = {
+            ...data.analysis,
+            cleanSubject: cleanSujet,
+            isAiAnalyzed: true,
+          };
+          atelierAiAnalysisCache.set(cacheKey, fullResult);
+          setValidatedSubjectAiAnalysis(fullResult);
+          setValidatedSubjectAiError(null);
+        } else {
+          setValidatedSubjectAiAnalysis(null);
+          setValidatedSubjectAiError(data?.error || 'Analyse IA du sujet momentanément indisponible.');
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || !active) return;
+        setValidatedSubjectAiAnalysis(null);
+        setValidatedSubjectAiError('Impossible de joindre le serveur d’analyse IA.');
+      } finally {
+        if (active) {
+          setIsAnalyzingValidatedSubject(false);
+        }
+      }
+    };
+
+    void runAnalysis();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [isSubjectValidated, sujet, activeSubjectItem?.titre, activeSubjectItem?.oeuvre, validatedSubjectReanalyzeTick]);
 
   const handleToggleAtelier = () => {
     if (!showAtelier) {
@@ -5781,6 +5860,49 @@ export default function App() {
               <p className="text-slate-950 font-bold text-base sm:text-lg leading-relaxed font-newsreader whitespace-pre-wrap">
                 {sujet || "Aucun sujet spécifié"}
               </p>
+
+              {/* Résultat de la détection IA du thème dès la validation du sujet */}
+              <div className="mt-3 pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                {isAnalyzingValidatedSubject ? (
+                  <div className="inline-flex items-center gap-2 text-amber-900 bg-amber-50 border border-amber-300 px-3 py-1.5 rounded-lg font-bold">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-700" />
+                    <span>Analyse IA du sujet validé en cours pour détecter le thème exact...</span>
+                  </div>
+                ) : validatedSubjectAiAnalysis ? (
+                  <div className="flex flex-wrap items-center gap-2 w-full justify-between">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 font-bold">
+                        <span>Thème détecté (IA) :</span>
+                        <span className="font-semibold text-slate-900">{validatedSubjectAiAnalysis.themeName}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
+                        <span>Œuvre :</span>
+                        <span>{validatedSubjectAiAnalysis.oeuvreProbable}</span>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setValidatedSubjectReanalyzeTick((t) => t + 1)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border border-slate-300 transition cursor-pointer"
+                      title="Relancer la détection IA du thème"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Réanalyser</span>
+                    </button>
+                  </div>
+                ) : validatedSubjectAiError ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 w-full bg-amber-50 border border-amber-200 text-amber-900 px-3 py-1.5 rounded-lg">
+                    <span className="font-medium">{validatedSubjectAiError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setValidatedSubjectReanalyzeTick((t) => t + 1)}
+                      className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+                    >
+                      Réessayer l&apos;analyse IA
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -5946,6 +6068,10 @@ export default function App() {
               isSubjectValidated={isSubjectValidated}
               activeSubjectItem={activeSubjectItem}
               initialPlanType={detectedPlanType || 'DIALECTIQUE'}
+              precomputedAiAnalysis={validatedSubjectAiAnalysis}
+              isPrecomputingAi={isAnalyzingValidatedSubject}
+              precomputedAiError={validatedSubjectAiError}
+              onRequestReanalyze={() => setValidatedSubjectReanalyzeTick((t) => t + 1)}
               onInjectContent={handleInjectFromAtelier}
               onClose={() => setShowAtelier(false)}
             />
