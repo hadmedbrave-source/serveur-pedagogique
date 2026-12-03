@@ -21,6 +21,7 @@ import {
   Info,
   Target,
   Wrench,
+  RefreshCw,
 } from 'lucide-react';
 import {
   CONNECTORS_BY_ROLE,
@@ -37,6 +38,10 @@ interface AtelierProductionProps {
   isSubjectValidated: boolean;
   activeSubjectItem?: RegionalSubject | null;
   initialPlanType?: 'DIALECTIQUE' | 'SIMPLE' | 'ANALYTIQUE' | '';
+  precomputedAiAnalysis?: SubjectAnalysis | null;
+  isPrecomputingAi?: boolean;
+  precomputedAiError?: string | null;
+  onRequestReanalyze?: () => void;
   onInjectContent: (content: string, mode?: 'replace' | 'append' | 'insert') => void;
   onClose: () => void;
 }
@@ -45,7 +50,7 @@ export type PlanType = 'DIALECTIQUE' | 'SIMPLE';
 export type EtapeId = 'PLAN' | 'INTRO' | 'DEV_AXE1' | 'DEV_AXE2' | 'CONCL' | 'FINAL';
 
 // Analyseur intelligent du sujet régional pour ancrer les reformulations à 100% sur le sujet
-interface SubjectAnalysis {
+export interface SubjectAnalysis {
   cleanSubject: string;
   themeName: string;
   these1: string;
@@ -76,6 +81,19 @@ interface SubjectAnalysis {
   conclusionFermeAlt?: string;
   syntheseDialectique?: string;
   ouvertureDialectique?: string;
+  // Exemples et arguments modèles générés sur mesure par l'analyse approfondie du sujet
+  exemplesAxe1?: OeuvreExample[];
+  exemplesAxe2?: OeuvreExample[];
+  modelArgsAxe1?: ModelArgument[];
+  modelArgsAxe2?: ModelArgument[];
+  isAiAnalyzed?: boolean;
+}
+
+// Cache mémoire partagé des analyses IA par sujet validé pour éviter tout appel réseau redondant
+export const atelierAiAnalysisCache = new Map<string, SubjectAnalysis>();
+
+export function buildAtelierAnalysisCacheKey(sujet: string, titre?: string, oeuvre?: string): string {
+  return `${(sujet || '').trim()}||${(titre || '').trim()}||${(oeuvre || '').trim()}`;
 }
 
 // Fonction de contraction grammaticale française irréprochable (ex: "de + le choix" -> "du choix", "à + le choix" -> "au choix")
@@ -183,6 +201,7 @@ function analyzeSubjectText(rawSubject: string, subjectItem?: RegionalSubject | 
     lower.includes('dar chouafa') ||
     lower.includes('maâlem') ||
     lower.includes('abdeslem') ||
+    lower.includes('abdeslam') ||
     lower.includes('abdelkader') ||
     lower.includes('moulay larbi')
   ) {
@@ -301,7 +320,53 @@ function analyzeSubjectText(rawSubject: string, subjectItem?: RegionalSubject | 
     arg2SimpleExplication = 'En effet, préférer les talismans aux consultations médicales aggrave l\'état de santé et met des vies en péril.';
     questionSimple = 'en quoi la lutte contre la superstition est-elle indispensable pour l\'émancipation et le progrès social';
     conclusionFerme = 'la raison et la science doivent triompher des superstitions archaïques qui freinent l\'épanouissement de la société';
-  } else if (lower.includes('parent') || lower.includes('génération') || lower.includes('jeune') || lower.includes('tradition') || lower.includes('famille')) {
+  } else if (
+    lower.includes('dignité') ||
+    lower.includes('dignite') ||
+    lower.includes('honneur') ||
+    lower.includes('ruine') ||
+    lower.includes('moissonneur') ||
+    lower.includes('abdeslam') ||
+    lower.includes('abdeslem') ||
+    lower.includes("s'abaisser") ||
+    (lower.includes('survie') && (lower.includes('matériel') || lower.includes('financier')))
+  ) {
+    themeName = 'la préservation de la dignité et de l\'honneur face aux difficultés matérielles';
+    these1 = 'il faut préserver sa dignité et son honneur par le travail honnête, même lorsque la situation matérielle devient très difficile';
+    these1Explication = 'En effet, refuser de s\'abaisser ou de dépendre des autres permet de garder le respect de soi et de donner un exemple de courage à sa famille.';
+    these2 = 'face à la pauvreté ou à la ruine, la survie et les besoins matériels essentiels de la famille doivent passer avant l\'orgueil';
+    these2Explication = 'En effet, demander ou accepter de l\'aide dans un moment de détresse n\'est pas une honte lorsqu\'il s\'agit de nourrir et protéger ses proches.';
+    questionCentrale = 'faut-il préserver sa dignité et son honneur à tout prix ou privilégier d\'abord la survie et les besoins matériels';
+    syntheseDialectique = 'il est essentiel de défendre sa dignité par un travail honnête tout en acceptant avec humilité la solidarité de ses proches dans les moments critiques';
+    ouvertureDialectique = 'dans notre société actuelle, comment concilier la fierté personnelle et le recours légitime à l\'entraide face aux crises économiques ?';
+
+    hasDualOptions = true;
+    optionAName = 'Préserver sa dignité et son honneur avant tout';
+    optionBName = 'Privilégier la survie et les besoins matériels de la famille';
+
+    theseSimpleAvis = 'la préservation de la dignité et de l\'honneur par un travail honnête passe avant les facilités matérielles';
+    arg1Simple = 'gagner son pain par son propre effort protège l\'indépendance morale et évite l\'humiliation de la dépendance';
+    arg1SimpleExplication = 'En effet, un individu qui refuse de tendre la main garde la tête haute devant ses voisins et reste maître de sa destinée.';
+    arg2Simple = 'le courage et l\'honnêteté dans l\'épreuve forgent un modèle moral durable pour les enfants et l\'entourage';
+    arg2SimpleExplication = 'En effet, l\'argent perdu peut être regagné par le travail, mais la dignité et l\'honneur perdus se réparent difficilement.';
+    questionSimple = 'pour quelles raisons faut-il défendre sa dignité et son honneur même face aux difficultés financières';
+    conclusionFerme = 'la dignité et l\'honneur acquis par le travail courageux représentent des valeurs supérieures aux simples intérêts matériels';
+
+    theseSimpleAvisAlt = 'dans une situation de ruine ou de grande précarité, assurer la survie et les besoins de sa famille doit passer avant tout';
+    arg1SimpleAlt = 'nourrir, loger et protéger sa famille constitue une responsabilité urgente qui ne peut attendre';
+    arg1SimpleExplicationAlt = 'En effet, laisser ses proches souffrir de la faim ou de l\'absence du chef de famille par pure fierté peut aggraver leur détresse.';
+    arg2SimpleAlt = 'accepter l\'entraide de ses voisins ou de ses proches dans l\'épreuve n\'enlève rien à la dignité humaine';
+    arg2SimpleExplicationAlt = 'En effet, la solidarité existe précisément pour soutenir les familles honnêtes frappées par un malheur imprévu.';
+    questionSimpleAlt = 'pourquoi les besoins matériels et la survie de la famille passent-ils parfois avant la fierté personnelle';
+    conclusionFermeAlt = 'face à la misère, répondre aux besoins vitaux de sa famille et accepter une entraide sincère relève du bon sens et de la responsabilité';
+  } else if (
+    lower.includes('parent') ||
+    lower.includes('génération') ||
+    lower.includes('generation') ||
+    lower.includes('autorité') ||
+    lower.includes('autorite') ||
+    (lower.includes('jeune') && (lower.includes('aîné') || lower.includes('aine') || lower.includes('obéir') || lower.includes('obeir') || lower.includes('famille') || lower.includes('tradition')))
+  ) {
     themeName = 'l\'autorité des parents et le dialogue avec la jeunesse';
     these1 = 'l\'expérience et les conseils des parents constituent un guide précieux pour protéger les jeunes';
     these1Explication = 'En effet, les aînés ont vécu les épreuves de l\'existence et transmettent des valeurs solides pour éviter les faux pas.';
@@ -563,6 +628,16 @@ function analyzeSubjectText(rawSubject: string, subjectItem?: RegionalSubject | 
     arg2SimpleExplication,
     questionSimple,
     conclusionFerme,
+    hasDualOptions,
+    optionAName,
+    optionBName,
+    theseSimpleAvisAlt,
+    arg1SimpleAlt,
+    arg1SimpleExplicationAlt,
+    arg2SimpleAlt,
+    arg2SimpleExplicationAlt,
+    questionSimpleAlt,
+    conclusionFermeAlt,
     syntheseDialectique,
     ouvertureDialectique,
   };
@@ -573,18 +648,152 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   isSubjectValidated,
   activeSubjectItem,
   initialPlanType,
+  precomputedAiAnalysis,
+  isPrecomputingAi = false,
+  precomputedAiError = null,
+  onRequestReanalyze,
   onInjectContent,
   onClose,
 }) => {
-  // Analyse sémantique continue du sujet
-  const subjectAnalysis = useMemo(() => analyzeSubjectText(sujet, activeSubjectItem), [sujet, activeSubjectItem]);
+  // Analyse locale de secours (utilisée uniquement si le serveur IA est indisponible)
+  const localAnalysis = useMemo(() => analyzeSubjectText(sujet, activeSubjectItem), [sujet, activeSubjectItem]);
+
+  // Analyse approfondie du sujet validé par l'IA (prioritaire sur toute détection locale)
+  const [internalAiAnalysis, setInternalAiAnalysis] = useState<SubjectAnalysis | null>(null);
+  const [internalAnalyzing, setInternalAnalyzing] = useState<boolean>(false);
+  const [internalAiError, setInternalAiError] = useState<string | null>(null);
+  const [aiReanalyzeTick, setAiReanalyzeTick] = useState<number>(0);
+
+  const effectiveAiAnalysis = precomputedAiAnalysis || internalAiAnalysis;
+  const isAnalyzingSubject = Boolean(isPrecomputingAi || internalAnalyzing);
+  const aiAnalysisError = precomputedAiError || internalAiError;
+
+  const subjectAnalysis = useMemo<SubjectAnalysis>(() => {
+    if (effectiveAiAnalysis) {
+      return {
+        ...localAnalysis,
+        ...effectiveAiAnalysis,
+        cleanSubject: localAnalysis.cleanSubject,
+        isAiAnalyzed: true,
+      };
+    }
+    return localAnalysis;
+  }, [localAnalysis, effectiveAiAnalysis]);
 
   const [selectedOeuvre, setSelectedOeuvre] = useState<string>(() => {
     if (activeSubjectItem?.oeuvre && OEUVRES_DATA[activeSubjectItem.oeuvre]) {
       return activeSubjectItem.oeuvre;
     }
-    return subjectAnalysis.oeuvreProbable;
+    if (effectiveAiAnalysis?.oeuvreProbable && OEUVRES_DATA[effectiveAiAnalysis.oeuvreProbable]) {
+      return effectiveAiAnalysis.oeuvreProbable;
+    }
+    return localAnalysis.oeuvreProbable;
   });
+
+  // Synchroniser l'œuvre détectée par l'IA dès que l'analyse du sujet validé arrive
+  useEffect(() => {
+    if (
+      !activeSubjectItem?.oeuvre &&
+      effectiveAiAnalysis?.oeuvreProbable &&
+      OEUVRES_DATA[effectiveAiAnalysis.oeuvreProbable]
+    ) {
+      setSelectedOeuvre(effectiveAiAnalysis.oeuvreProbable);
+    }
+  }, [effectiveAiAnalysis?.oeuvreProbable, activeSubjectItem?.oeuvre]);
+
+  useEffect(() => {
+    // Si App.tsx gère déjà l'analyse IA du sujet validé, ne pas lancer de doublon
+    if (precomputedAiAnalysis || isPrecomputingAi) {
+      setInternalAnalyzing(false);
+      setInternalAiError(null);
+      return;
+    }
+
+    const cleanSujet = (sujet || '').trim();
+    if (!isSubjectValidated || cleanSujet.length < 10) {
+      setInternalAiAnalysis(null);
+      setInternalAnalyzing(false);
+      setInternalAiError(null);
+      return;
+    }
+
+    const cacheKey = buildAtelierAnalysisCacheKey(cleanSujet, activeSubjectItem?.titre, activeSubjectItem?.oeuvre);
+    if (aiReanalyzeTick === 0 && atelierAiAnalysisCache.has(cacheKey)) {
+      const cached = atelierAiAnalysisCache.get(cacheKey)!;
+      setInternalAiAnalysis(cached);
+      setInternalAnalyzing(false);
+      setInternalAiError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    const timer = setTimeout(async () => {
+      if (!active) return;
+      setInternalAnalyzing(true);
+      setInternalAiError(null);
+      try {
+        const res = await fetch('/api/analyze-atelier-subject', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            sujet: cleanSujet,
+            titre: activeSubjectItem?.titre || '',
+            oeuvre: activeSubjectItem?.oeuvre || '',
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!active) return;
+
+        if (res.ok && data?.success && data?.analysis) {
+          const mergedResult: SubjectAnalysis = {
+            ...analyzeSubjectText(sujet, activeSubjectItem),
+            ...data.analysis,
+            cleanSubject: cleanSujet,
+            isAiAnalyzed: true,
+          };
+          atelierAiAnalysisCache.set(cacheKey, mergedResult);
+          setInternalAiAnalysis(mergedResult);
+          setInternalAiError(null);
+        } else {
+          setInternalAiAnalysis(null);
+          setInternalAiError(data?.error || 'Analyse IA momentanément indisponible.');
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || !active) return;
+        setInternalAiAnalysis(null);
+        setInternalAiError('Connexion au serveur d’analyse interrompue.');
+      } finally {
+        if (active) {
+          setInternalAnalyzing(false);
+        }
+      }
+    }, 200);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    sujet,
+    isSubjectValidated,
+    activeSubjectItem?.titre,
+    activeSubjectItem?.oeuvre,
+    precomputedAiAnalysis,
+    isPrecomputingAi,
+    aiReanalyzeTick,
+  ]);
+
+  const handleTriggerReanalyze = () => {
+    if (onRequestReanalyze) {
+      onRequestReanalyze();
+    } else {
+      setAiReanalyzeTick((t) => t + 1);
+    }
+  };
 
   const [currentStep, setCurrentStep] = useState<EtapeId>('PLAN');
   const [selectedPlan, setSelectedPlan] = useState<PlanType>(() => {
@@ -1082,12 +1291,22 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
   // 1. Détection dynamique des exemples adaptés à l'argument du candidat pour l'Axe 1
   const matchingAxe1 = useMemo(() => {
-    return findExamplesMatchingArgument(
+    const baseMatch = findExamplesMatchingArgument(
       dev1Argument || (selectedPlan === 'SIMPLE' ? currentArg1Simple : subjectAnalysis.these1),
       selectedOeuvre,
       'these'
     );
-  }, [dev1Argument, selectedOeuvre, selectedPlan, currentArg1Simple, subjectAnalysis.these1]);
+    const aiExamples = subjectAnalysis.exemplesAxe1 || [];
+    if (aiExamples.length > 0 && selectedOeuvre === subjectAnalysis.oeuvreProbable) {
+      const existingIds = new Set(aiExamples.map((e) => e.id));
+      return {
+        ...baseMatch,
+        bestMatch: aiExamples[0],
+        exactMatches: [...aiExamples, ...baseMatch.exactMatches.filter((e) => !existingIds.has(e.id))],
+      };
+    }
+    return baseMatch;
+  }, [dev1Argument, selectedOeuvre, selectedPlan, currentArg1Simple, subjectAnalysis]);
 
   // 2. Détection dynamique des exemples adaptés à l'argument du candidat pour l'Axe 2 (en évitant de répéter l'exemple de l'Axe 1)
   const matchingAxe2 = useMemo(() => {
@@ -1096,6 +1315,27 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       selectedOeuvre,
       selectedPlan === 'DIALECTIQUE' ? 'antithese' : 'these'
     );
+    const aiExamples =
+      selectedPlan === 'DIALECTIQUE'
+        ? subjectAnalysis.exemplesAxe2 || []
+        : (subjectAnalysis.exemplesAxe1 || []).slice(1).concat(subjectAnalysis.exemplesAxe2 || []);
+
+    if (aiExamples.length > 0 && selectedOeuvre === subjectAnalysis.oeuvreProbable) {
+      const axe1Id = matchingAxe1.bestMatch?.id;
+      const distinctAi = aiExamples.filter((e) => e.id !== axe1Id);
+      const primary = distinctAi[0] || aiExamples[0];
+      const aiIds = new Set(aiExamples.map((e) => e.id));
+      return {
+        ...rawMatch,
+        bestMatch: primary,
+        exactMatches: [
+          primary,
+          ...distinctAi.slice(1),
+          ...rawMatch.exactMatches.filter((e) => !aiIds.has(e.id) && e.id !== axe1Id),
+        ],
+      };
+    }
+
     const axe1Id = matchingAxe1.bestMatch?.id;
     if (axe1Id && rawMatch.bestMatch && rawMatch.bestMatch.id === axe1Id) {
       const combined = [...rawMatch.exactMatches, ...rawMatch.otherExamples];
@@ -1109,10 +1349,13 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       }
     }
     return rawMatch;
-  }, [dev2Argument, selectedOeuvre, selectedPlan, currentArg2Simple, subjectAnalysis.these2, matchingAxe1]);
+  }, [dev2Argument, selectedOeuvre, selectedPlan, currentArg2Simple, subjectAnalysis, matchingAxe1]);
 
   // Modèles d'arguments clairs et bien expliqués en langage simple pour l'Axe 1 et l'Axe 2
   const modelArgsAxe1 = useMemo(() => {
+    if (subjectAnalysis.modelArgsAxe1 && subjectAnalysis.modelArgsAxe1.length > 0) {
+      return subjectAnalysis.modelArgsAxe1;
+    }
     return getModelArgumentsForTheme(
       subjectAnalysis.themeName,
       selectedOeuvre,
@@ -1120,9 +1363,12 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       selectedPlan,
       selectedStance
     );
-  }, [subjectAnalysis.themeName, selectedOeuvre, selectedPlan, selectedStance]);
+  }, [subjectAnalysis, selectedOeuvre, selectedPlan, selectedStance]);
 
   const modelArgsAxe2 = useMemo(() => {
+    if (subjectAnalysis.modelArgsAxe2 && subjectAnalysis.modelArgsAxe2.length > 0) {
+      return subjectAnalysis.modelArgsAxe2;
+    }
     return getModelArgumentsForTheme(
       subjectAnalysis.themeName,
       selectedOeuvre,
@@ -1130,7 +1376,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       selectedPlan,
       selectedStance
     );
-  }, [subjectAnalysis.themeName, selectedOeuvre, selectedPlan, selectedStance]);
+  }, [subjectAnalysis, selectedOeuvre, selectedPlan, selectedStance]);
 
   // Banque de 5 reformulations claires et naturelles pour le Développement (Axe 1, Axe 2) et la Conclusion
   type DevConclField = 'dev1Arg' | 'dev1Exp' | 'dev2Arg' | 'dev2Exp' | 'conclPvd' | 'conclOuv';
@@ -2089,11 +2335,42 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
             {selectedPlan === 'SIMPLE' ? 'Plan Simple' : 'Plan Dialectique'}
           </span>
-          <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-            Thème : {subjectAnalysis.themeName}
-          </span>
+          {isAnalyzingSubject ? (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded border border-amber-300">
+              <RefreshCw className="w-3 h-3 animate-spin" />
+              <span>Détection du thème par IA en cours...</span>
+            </span>
+          ) : (
+            <>
+              <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                Thème{subjectAnalysis.isAiAnalyzed ? ' (IA)' : ''} : {subjectAnalysis.themeName}
+              </span>
+              <button
+                type="button"
+                onClick={handleTriggerReanalyze}
+                title="Relancer l'analyse IA du sujet validé"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 hover:text-slate-950 bg-white hover:bg-slate-100 px-2 py-0.5 rounded border border-slate-300 transition cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Réanalyser</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {aiAnalysisError && (
+        <div className="px-4 py-1.5 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 text-xs text-amber-900">
+          <span>{aiAnalysisError}</span>
+          <button
+            type="button"
+            onClick={handleTriggerReanalyze}
+            className="px-2.5 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer shrink-0"
+          >
+            Réessayer
+          </button>
+        </div>
+      )}
 
       {activeSubjectItem?.conseilsEnseignant && (
         <div className="px-4 py-1.5 bg-amber-50/90 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-950 font-medium">
