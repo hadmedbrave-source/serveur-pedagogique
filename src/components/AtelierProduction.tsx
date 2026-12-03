@@ -759,7 +759,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           setInternalAiError(null);
         } else {
           setInternalAiAnalysis(null);
-          setInternalAiError(data?.error || 'Analyse IA momentanément indisponible.');
+          setInternalAiError(data?.error || 'Analyse du sujet momentanément indisponible.');
         }
       } catch (err: any) {
         if (err?.name === 'AbortError' || !active) return;
@@ -2338,17 +2338,17 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           {isAnalyzingSubject ? (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded border border-amber-300">
               <RefreshCw className="w-3 h-3 animate-spin" />
-              <span>Détection du thème par IA en cours...</span>
+              <span>Détection du thème en cours...</span>
             </span>
           ) : (
             <>
               <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                Thème{subjectAnalysis.isAiAnalyzed ? ' (IA)' : ''} : {subjectAnalysis.themeName}
+                Thème : {subjectAnalysis.themeName}
               </span>
               <button
                 type="button"
                 onClick={handleTriggerReanalyze}
-                title="Relancer l'analyse IA du sujet validé"
+                title="Relancer l'analyse du sujet validé"
                 className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 hover:text-slate-950 bg-white hover:bg-slate-100 px-2 py-0.5 rounded border border-slate-300 transition cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" />
