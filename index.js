@@ -5,7 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import OpenAI from 'openai';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -479,7 +479,14 @@ if (openai) {
 
 const geminiApiKey = process.env.GEMINI_API_KEY;
 const gemini = geminiApiKey && geminiApiKey !== 'MY_GEMINI_API_KEY' && geminiApiKey.trim() !== ''
-  ? new GoogleGenAI({ apiKey: geminiApiKey })
+  ? new GoogleGenAI({
+      apiKey: geminiApiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    })
   : null;
 
 /**
@@ -782,6 +789,357 @@ DÉCLARATION OBLIGATOIRE DU PLAN ET DES ÉLÉMENTS EN COULEUR :
 - Le développement dans <div class="model-body"><p>...</p><p>...</p><p>...</p></div>
 - La conclusion dans <div class="model-concl"><p>...</p></div>
 ATTENTION : Génère TOUJOURS ce bloc [[PLAN_B]] avec un modèle dialectique complet (Thèse / Antithèse / Synthèse) pour offrir en permanence au professeur et à l'élève les deux options méthodologiques certifiées !)`;
+
+// =========================================================================
+// ANALYSE PÉDAGOGIQUE SUR MESURE D'UN SUJET POUR L'ATELIER DE PRODUCTION
+// =========================================================================
+const ALLOWED_ATELIER_OEUVRES = [
+  'La Boîte à Merveilles',
+  'Antigone',
+  'Le Dernier Jour d’un Condamné',
+  'Sujet de Société Général',
+];
+
+function normalizeAtelierOeuvre(raw) {
+  const s = String(raw || '').trim();
+  if (s === "Le Dernier Jour d'un Condamné" || s === 'Le Dernier Jour d’un Condamné') {
+    return 'Le Dernier Jour d’un Condamné';
+  }
+  if (ALLOWED_ATELIER_OEUVRES.includes(s)) {
+    return s;
+  }
+  const low = s.toLowerCase();
+  if (low.includes('boîte') || low.includes('boite')) return 'La Boîte à Merveilles';
+  if (low.includes('antigone')) return 'Antigone';
+  if (low.includes('condamn')) return 'Le Dernier Jour d’un Condamné';
+  return 'Sujet de Société Général';
+}
+
+function sanitizeAtelierString(val, maxLen = 600) {
+  if (typeof val !== 'string') return '';
+  return val.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeAtelierAnalysisPayload(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null;
+  const themeName = sanitizeAtelierString(parsed.themeName, 220);
+  const these1 = sanitizeAtelierString(parsed.these1, 350);
+  const these2 = sanitizeAtelierString(parsed.these2, 350);
+  const questionCentrale = sanitizeAtelierString(parsed.questionCentrale, 320).replace(/[?.\s]+$/, '');
+  if (!themeName || !these1 || !these2 || !questionCentrale) {
+    return null;
+  }
+
+  const sanitizeExamples = (arr, pole) => {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .slice(0, 3)
+      .map((item, idx) => {
+        const situation = sanitizeAtelierString(item?.situation, 220);
+        const phraseComplete = sanitizeAtelierString(item?.phraseComplete, 550);
+        const analyse = sanitizeAtelierString(item?.analyse, 350);
+        const argumentLie = sanitizeAtelierString(item?.argumentLie, 260);
+        const explicationArgument = sanitizeAtelierString(item?.explicationArgument, 350);
+        if (!situation || !phraseComplete) return null;
+        return {
+          id: `ai-${pole}-${idx + 1}`,
+          theme: themeName,
+          argumentLie: argumentLie || (pole === 'these' ? these1 : these2),
+          explicationArgument: explicationArgument || analyse,
+          keywords: [],
+          connecteur: sanitizeAtelierString(item?.connecteur, 40) || 'Par exemple,',
+          situation,
+          phraseComplete,
+          analyse: analyse || `Cet exemple illustre directement ${themeName}.`,
+          pole,
+        };
+      })
+      .filter(Boolean);
+  };
+
+  const sanitizeModelArgs = (arr, prefix) => {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .slice(0, 3)
+      .map((item, idx) => {
+        const titreCourt = sanitizeAtelierString(item?.titreCourt, 120);
+        const argumentClair = sanitizeAtelierString(item?.argumentClair, 350);
+        const explicationSimple = sanitizeAtelierString(item?.explicationSimple, 420);
+        const exempleAssocie = sanitizeAtelierString(item?.exempleAssocie, 420);
+        if (!titreCourt || !argumentClair) return null;
+        return {
+          id: `ai-arg-${prefix}-${idx + 1}`,
+          titreCourt,
+          argumentClair,
+          explicationSimple: explicationSimple || `En effet, ${argumentClair.charAt(0).toLowerCase()}${argumentClair.slice(1)}`,
+          exempleAssocie,
+        };
+      })
+      .filter(Boolean);
+  };
+
+  const ensureEnEffet = (s) => {
+    const clean = sanitizeAtelierString(s, 420);
+    if (!clean) return '';
+    return /^(en effet|car|parce que|en réalité|ainsi|de fait)/i.test(clean)
+      ? clean
+      : `En effet, ${clean.charAt(0).toLowerCase()}${clean.slice(1)}`;
+  };
+
+  const ouvertureRaw = sanitizeAtelierString(parsed.ouvertureDialectique, 320);
+  const ouvertureDialectique = ouvertureRaw
+    ? ouvertureRaw.endsWith('?')
+      ? ouvertureRaw
+      : `${ouvertureRaw.replace(/[.!\s]+$/, '')} ?`
+    : '';
+
+  return {
+    themeName,
+    oeuvreProbable: normalizeAtelierOeuvre(parsed.oeuvreProbable),
+    these1,
+    these1Explication: ensureEnEffet(parsed.these1Explication || ''),
+    these2,
+    these2Explication: ensureEnEffet(parsed.these2Explication || ''),
+    questionCentrale,
+    syntheseDialectique: sanitizeAtelierString(parsed.syntheseDialectique, 380),
+    ouvertureDialectique,
+    hasDualOptions: Boolean(parsed.hasDualOptions),
+    optionAName: sanitizeAtelierString(parsed.optionAName, 160),
+    optionBName: sanitizeAtelierString(parsed.optionBName, 160),
+    theseSimpleAvis: sanitizeAtelierString(parsed.theseSimpleAvis, 350) || these1,
+    arg1Simple: sanitizeAtelierString(parsed.arg1Simple, 350) || these1,
+    arg1SimpleExplication: ensureEnEffet(parsed.arg1SimpleExplication || parsed.these1Explication || ''),
+    arg2Simple: sanitizeAtelierString(parsed.arg2Simple, 350) || these1,
+    arg2SimpleExplication: ensureEnEffet(parsed.arg2SimpleExplication || ''),
+    questionSimple: sanitizeAtelierString(parsed.questionSimple, 320).replace(/[?.\s]+$/, '') || questionCentrale,
+    conclusionFerme: sanitizeAtelierString(parsed.conclusionFerme, 350) || these1,
+    theseSimpleAvisAlt: sanitizeAtelierString(parsed.theseSimpleAvisAlt, 350) || these2,
+    arg1SimpleAlt: sanitizeAtelierString(parsed.arg1SimpleAlt, 350) || these2,
+    arg1SimpleExplicationAlt: ensureEnEffet(parsed.arg1SimpleExplicationAlt || parsed.these2Explication || ''),
+    arg2SimpleAlt: sanitizeAtelierString(parsed.arg2SimpleAlt, 350) || these2,
+    arg2SimpleExplicationAlt: ensureEnEffet(parsed.arg2SimpleExplicationAlt || ''),
+    questionSimpleAlt: sanitizeAtelierString(parsed.questionSimpleAlt, 320).replace(/[?.\s]+$/, '') || questionCentrale,
+    conclusionFermeAlt: sanitizeAtelierString(parsed.conclusionFermeAlt, 350) || these2,
+    exemplesAxe1: sanitizeExamples(parsed.exemplesAxe1, 'these'),
+    exemplesAxe2: sanitizeExamples(parsed.exemplesAxe2, 'antithese'),
+    modelArgsAxe1: sanitizeModelArgs(parsed.modelArgsAxe1, 'axe1'),
+    modelArgsAxe2: sanitizeModelArgs(parsed.modelArgsAxe2, 'axe2'),
+  };
+}
+
+const ATELIER_ANALYSIS_SYSTEM_INSTRUCTION = `Tu es un professeur agrégé de français spécialiste de l'Examen Régional de 1ère Année Baccalauréat au Maroc (œuvres au programme : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
+Ta mission : analyser avec une fidélité absolue le sujet exact fourni par l'enseignant ou le candidat, et produire un objet JSON strict pour alimenter l'Atelier de Production Écrite.
+
+RÈGLES PÉDAGOGIQUES STRICTES :
+1. FIDÉLITÉ 100% AU SUJET : Ne dévie JAMAIS vers un autre thème (par exemple, ne parle jamais d'autorité parentale si le sujet parle de la dignité face à la ruine ou au travail).
+2. LANGUE FRANÇAISE CLAIRE & NATURELLE (niveau 1ère Bac) : phrases fluides, simples, élégantes, jamais pompeuses ni artificielles.
+3. GRAMMAIRE DES CLAUSES (TRÈS IMPORTANT car elles seront insérées dans des patrons de phrases) :
+   - themeName : groupe nominal avec article minuscule en début de phrase (ex: "la préservation de la dignité et de l'honneur face aux difficultés matérielles").
+   - these1 et these2 : propositions complètes commençant par une minuscule (sauf nom propre), SANS connecteur ("Certains pensent que", "En revanche", etc.) et SANS point final (ex: "il faut préserver sa dignité et son honneur même face à la pauvreté").
+   - these1Explication et these2Explication : phrases complètes commençant par "En effet, " et se terminant par un point.
+   - questionCentrale, questionSimple, questionSimpleAlt : questions directes commençant par une minuscule et SANS point d'interrogation final.
+   - syntheseDialectique et conclusionFerme / conclusionFermeAlt : propositions commençant par une minuscule, SANS point final, prêtes à suivre "que ...".
+   - ouvertureDialectique : question d'ouverture complète commençant par une minuscule et se terminant par "?".
+4. EXEMPLES LITTÉRAIRES PRÉCIS :
+   - Si le sujet porte sur une des 3 œuvres, TOUS les exemples de exemplesAxe1 et exemplesAxe2 doivent venir EXCLUSIVEMENT de cette œuvre précise (personnages, scènes et détails réels et fidèles au roman/pièce, JAMAIS inventés).
+   - Si le sujet est un "Sujet de Société Général", propose des exemples concrets et réalistes de la vie quotidienne.
+   - Les exemples de exemplesAxe1 doivent illustrer these1 ; ceux de exemplesAxe2 doivent illustrer these2 (et être différents de ceux de l'Axe 1).
+5. Réponds UNIQUEMENT en JSON valide respectant exactement les clés demandées.`;
+
+const ATELIER_GEMINI_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    themeName: { type: Type.STRING },
+    oeuvreProbable: { type: Type.STRING },
+    these1: { type: Type.STRING },
+    these1Explication: { type: Type.STRING },
+    these2: { type: Type.STRING },
+    these2Explication: { type: Type.STRING },
+    questionCentrale: { type: Type.STRING },
+    syntheseDialectique: { type: Type.STRING },
+    ouvertureDialectique: { type: Type.STRING },
+    hasDualOptions: { type: Type.BOOLEAN },
+    optionAName: { type: Type.STRING },
+    optionBName: { type: Type.STRING },
+    theseSimpleAvis: { type: Type.STRING },
+    arg1Simple: { type: Type.STRING },
+    arg1SimpleExplication: { type: Type.STRING },
+    arg2Simple: { type: Type.STRING },
+    arg2SimpleExplication: { type: Type.STRING },
+    questionSimple: { type: Type.STRING },
+    conclusionFerme: { type: Type.STRING },
+    theseSimpleAvisAlt: { type: Type.STRING },
+    arg1SimpleAlt: { type: Type.STRING },
+    arg1SimpleExplicationAlt: { type: Type.STRING },
+    arg2SimpleAlt: { type: Type.STRING },
+    arg2SimpleExplicationAlt: { type: Type.STRING },
+    questionSimpleAlt: { type: Type.STRING },
+    conclusionFermeAlt: { type: Type.STRING },
+    exemplesAxe1: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          situation: { type: Type.STRING },
+          connecteur: { type: Type.STRING },
+          phraseComplete: { type: Type.STRING },
+          analyse: { type: Type.STRING },
+          argumentLie: { type: Type.STRING },
+          explicationArgument: { type: Type.STRING },
+        },
+        required: ['situation', 'phraseComplete', 'analyse'],
+      },
+    },
+    exemplesAxe2: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          situation: { type: Type.STRING },
+          connecteur: { type: Type.STRING },
+          phraseComplete: { type: Type.STRING },
+          analyse: { type: Type.STRING },
+          argumentLie: { type: Type.STRING },
+          explicationArgument: { type: Type.STRING },
+        },
+        required: ['situation', 'phraseComplete', 'analyse'],
+      },
+    },
+    modelArgsAxe1: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          titreCourt: { type: Type.STRING },
+          argumentClair: { type: Type.STRING },
+          explicationSimple: { type: Type.STRING },
+          exempleAssocie: { type: Type.STRING },
+        },
+        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
+      },
+    },
+    modelArgsAxe2: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          titreCourt: { type: Type.STRING },
+          argumentClair: { type: Type.STRING },
+          explicationSimple: { type: Type.STRING },
+          exempleAssocie: { type: Type.STRING },
+        },
+        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
+      },
+    },
+  },
+  required: [
+    'themeName',
+    'oeuvreProbable',
+    'these1',
+    'these1Explication',
+    'these2',
+    'these2Explication',
+    'questionCentrale',
+    'syntheseDialectique',
+    'ouvertureDialectique',
+    'hasDualOptions',
+    'optionAName',
+    'optionBName',
+    'theseSimpleAvis',
+    'arg1Simple',
+    'arg1SimpleExplication',
+    'arg2Simple',
+    'arg2SimpleExplication',
+    'questionSimple',
+    'conclusionFerme',
+    'exemplesAxe1',
+    'exemplesAxe2',
+    'modelArgsAxe1',
+    'modelArgsAxe2',
+  ],
+};
+
+app.post('/api/analyze-atelier-subject', async (req, res) => {
+  const rawSujet = typeof req.body?.sujet === 'string' ? req.body.sujet.trim() : '';
+  const rawTitre = typeof req.body?.titre === 'string' ? req.body.titre.trim().slice(0, 300) : '';
+  const rawOeuvre = typeof req.body?.oeuvre === 'string' ? req.body.oeuvre.trim().slice(0, 120) : '';
+
+  if (rawSujet.length < 10) {
+    return res.status(400).json({
+      success: false,
+      error: 'Veuillez saisir un sujet complet (au moins 10 caractères) pour lancer l’analyse.',
+    });
+  }
+
+  const boundedSujet = rawSujet.slice(0, 4000);
+  const userPrompt = `Analyse ce sujet d'examen régional de 1ère Bac et génère le JSON complet avec toutes les clés demandées (themeName, oeuvreProbable parmi "La Boîte à Merveilles" | "Antigone" | "Le Dernier Jour d’un Condamné" | "Sujet de Société Général", these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt, exemplesAxe1 [2 objets], exemplesAxe2 [2 objets], modelArgsAxe1 [2 objets], modelArgsAxe2 [2 objets]).
+
+${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${rawOeuvre ? `Œuvre indiquée : ${rawOeuvre}\n` : ''}Sujet complet :
+"""${boundedSujet}"""`;
+
+  const errors = [];
+
+  if (openai) {
+    try {
+      const completion = await openai.chat.completions.create({
+        model: openaiModel,
+        response_format: { type: 'json_object' },
+        temperature: 0.25,
+        messages: [
+          { role: 'system', content: ATELIER_ANALYSIS_SYSTEM_INSTRUCTION },
+          { role: 'user', content: userPrompt },
+        ],
+      });
+      const content = completion.choices[0]?.message?.content || '';
+      const parsed = JSON.parse(content);
+      const sanitized = sanitizeAtelierAnalysisPayload(parsed);
+      if (sanitized) {
+        return res.json({ success: true, analysis: sanitized });
+      }
+      errors.push('Réponse structurée OpenAI incomplète.');
+    } catch (err) {
+      console.error('[Atelier Analyse OpenAI Erreur]', err?.message || err);
+      errors.push(err?.message || 'Erreur OpenAI');
+    }
+  }
+
+  if (gemini) {
+    try {
+      const response = await gemini.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: userPrompt,
+        config: {
+          systemInstruction: ATELIER_ANALYSIS_SYSTEM_INSTRUCTION,
+          responseMimeType: 'application/json',
+          responseSchema: ATELIER_GEMINI_SCHEMA,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      const rawText = (response.text ?? '').trim();
+      const parsed = JSON.parse(rawText);
+      const sanitized = sanitizeAtelierAnalysisPayload(parsed);
+      if (sanitized) {
+        return res.json({ success: true, analysis: sanitized });
+      }
+      errors.push('Réponse structurée Gemini incomplète.');
+    } catch (err) {
+      console.error('[Atelier Analyse Gemini Erreur]', err?.message || err);
+      errors.push(err?.message || 'Erreur Gemini');
+    }
+  }
+
+  if (!openai && !gemini) {
+    return res.status(503).json({
+      success: false,
+      error: 'Aucun moteur d’analyse distant n’est configuré sur le serveur (clé OpenAI ou Gemini manquante).',
+    });
+  }
+
+  return res.status(502).json({
+    success: false,
+    error: `L’analyse intelligente du sujet n’a pas pu aboutir (${errors[0] || 'erreur temporaire'}). Veuillez réessayer.`,
+  });
+});
 
 app.post('/api/chat', async (req, res) => {
   const { prompt, nom, filiere, sujet, texte, password } = req.body;
