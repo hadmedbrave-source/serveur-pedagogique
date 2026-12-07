@@ -53,7 +53,6 @@ import {
   signInTeacherWithGoogle,
   signOutTeacherFirebase,
   subscribeToFirestoreSubjects,
-  TEACHER_ADMIN_EMAIL,
 } from './firebase/teacherSubjectsService';
 
 // ==========================================
@@ -1038,8 +1037,7 @@ export default function App() {
     };
   }, []);
 
-  // Clé d'habilitation officielle réservée à l'enseignant pour déposer ou administrer les sujets
-  const TEACHER_AUTH_KEY = 'hadmed.brave@gmail.com2026';
+  // Habilitation réservée à l'enseignant (vérifiée exclusivement côté serveur)
 
   const [isTeacherAuthenticated, setIsTeacherAuthenticated] = useState<boolean>(() => {
     try {
@@ -1116,27 +1114,40 @@ export default function App() {
     setTeacherFormSuccess(false);
   };
 
-  const handleVerifyTeacherKey = (e: React.FormEvent) => {
+  const handleVerifyTeacherKey = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanKey = teacherInputKey.trim();
-    if (
-      cleanKey === TEACHER_AUTH_KEY ||
-      cleanKey.toLowerCase() === 'hadmed.brave@gmail.com2026' ||
-      cleanKey.toLowerCase() === 'hadmed.brave@gmail.com' ||
-      cleanKey === 'ALAKHAWAYN-2026-DIR'
-    ) {
-      try {
-        sessionStorage.setItem('akhawayn_teacher_auth', 'true');
-      } catch (err) {
-        console.error(err);
+    if (!cleanKey) {
+      setTeacherAuthError("Veuillez saisir votre clé d'habilitation.");
+      return;
+    }
+    try {
+      const res = await fetch('/api/verify-master-key', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ masterKey: cleanKey }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        try {
+          sessionStorage.setItem('akhawayn_teacher_auth', 'true');
+        } catch (err) {
+          console.error(err);
+        }
+        setIsTeacherAuthenticated(true);
+        setShowTeacherAuthModal(false);
+        setTeacherInputKey('');
+        setTeacherAuthError('');
+        setShowTeacherModal(true);
+      } else {
+        setTeacherAuthError("Clé d'habilitation incorrecte. Cet espace est strictement réservé au professeur habilité.");
       }
-      setIsTeacherAuthenticated(true);
-      setShowTeacherAuthModal(false);
-      setTeacherInputKey('');
-      setTeacherAuthError('');
-      setShowTeacherModal(true);
-    } else {
-      setTeacherAuthError("Clé d'habilitation incorrecte. Cet espace est strictement réservé au professeur habilité.");
+    } catch {
+      setTeacherAuthError('Erreur de connexion au serveur pour vérifier votre habilitation.');
     }
   };
 
@@ -1165,7 +1176,7 @@ export default function App() {
       }
       if (syncStats.synced === 0 && syncStats.failed === 0) {
         setSubjectLoadNotice(
-          `Session Enseignant Cloud activée (${TEACHER_ADMIN_EMAIL}) : vos sujets sont enregistrés définitivement sur PC, téléphone et pour tous les élèves.`
+          'Session Enseignant Cloud activée : vos sujets sont enregistrés définitivement sur PC, téléphone et pour tous les élèves.'
         );
         setTimeout(() => setSubjectLoadNotice(null), 5500);
       }
@@ -1464,6 +1475,7 @@ export default function App() {
   const authTokenRef = useRef<string>('');
   const passwordVersionRef = useRef<string>('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [unlockInputReadOnly, setUnlockInputReadOnly] = useState(true);
   const [authError, setAuthError] = useState('');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -5173,13 +5185,13 @@ export default function App() {
 
         {/* ÉTAPE 1 : HABILITATION PAR CLÉ SECRÈTE DIRECTION */}
         {passwordChangeStep === 'KEY' ? (
-          <form onSubmit={handleVerifyMasterKey} className="p-6 space-y-4">
+          <form onSubmit={handleVerifyMasterKey} autoComplete="off" className="p-6 space-y-4">
             <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 flex items-start gap-2.5">
               <span className="text-lg">🛡️</span>
               <div>
                 <span className="font-bold block text-sm text-[#b45309]">Habilitation Sécurisée Direction</span>
                 <span className="text-[11px] text-amber-900 leading-relaxed block mt-0.5">
-                  Saisissez votre <strong>identifiant confidentiel unique</strong> (votre adresse personnelle suivie de 2026). Ce champ est strictement masqué : il ne s'affiche jamais à l'écran et n'est pas mémorisé par le navigateur.
+                  Saisissez votre <strong>clé secrète d&apos;habilitation direction</strong>. Ce champ est strictement masqué et n&apos;est jamais mémorisé par le navigateur.
                 </span>
               </div>
             </div>
@@ -5196,14 +5208,16 @@ export default function App() {
               <div className="relative">
                 <input
                   type={showMasterKey ? 'text' : 'password'}
+                  name="direction_secret_key_field"
                   value={masterKeyInput}
                   onChange={(e) => setMasterKeyInput(e.target.value)}
                   placeholder="••••••••••••••••••••••••••••"
                   className="w-full py-3.5 pl-4 pr-12 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-slate-900 focus:ring-1 focus:ring-slate-900 outline-none font-mono text-sm tracking-widest transition"
                   required
-                  autoFocus
                   autoComplete="new-password"
                   data-lpignore="true"
+                  data-1p-ignore="true"
+                  spellCheck={false}
                 />
                 <button
                   type="button"
@@ -5292,13 +5306,15 @@ export default function App() {
               </label>
               <input
                 type="password"
+                name="direction_old_pwd_field"
                 value={oldPasswordInput}
                 onChange={(e) => setOldPasswordInput(e.target.value)}
                 placeholder="Saisissez votre mot de passe actuel..."
                 className="w-full p-3 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:border-slate-900 outline-none"
                 required
-                autoComplete="current-password"
-                autoFocus
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
               />
             </div>
 
@@ -5398,7 +5414,7 @@ export default function App() {
             Système d'Expertise Didactique • Baccalauréat
           </p>
 
-          <form onSubmit={handleUnlock} className="space-y-4 text-left">
+          <form onSubmit={handleUnlock} autoComplete="off" className="space-y-4 text-left">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
                 Mot de Passe Candidat (Mot de passe actuel)
@@ -5406,11 +5422,19 @@ export default function App() {
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  name="akhawayn_candidate_access_code"
                   value={passwordInput}
+                  readOnly={unlockInputReadOnly}
+                  onFocus={() => setUnlockInputReadOnly(false)}
+                  onPointerDown={() => setUnlockInputReadOnly(false)}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="Introduire le mot de passe actuel..."
                   className="w-full py-3.5 pl-4 pr-12 bg-slate-950 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 transition text-sm"
-                  autoFocus
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
+                  spellCheck={false}
                 />
                 <button
                   type="button"
@@ -5685,7 +5709,7 @@ export default function App() {
                 <span className="leading-snug">
                   {cloudSyncWarning
                     ? cloudSyncWarning
-                    : `${localUnsyncedCount} sujet(s) déposé(s) uniquement sur cet appareil (non synchronisé(s) dans le Cloud). Connectez Google (${TEACHER_ADMIN_EMAIL}) pour qu'ils apparaissent définitivement sur votre téléphone et chez tous vos élèves.`}
+                    : `${localUnsyncedCount} sujet(s) déposé(s) uniquement sur cet appareil (non synchronisé(s) dans le Cloud). Connectez votre compte Google enseignant pour qu'ils apparaissent définitivement sur votre téléphone et chez tous vos élèves.`}
                 </span>
               </div>
               <button
@@ -7255,10 +7279,10 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={handleVerifyTeacherKey} className="p-5 sm:p-6 space-y-4">
+            <form onSubmit={handleVerifyTeacherKey} autoComplete="off" className="p-5 sm:p-6 space-y-4">
               <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-200 space-y-2.5">
                 <p className="text-xs text-emerald-950 leading-relaxed">
-                  <strong>Connexion recommandée :</strong> connectez-vous avec votre compte Google enseignant (<span className="font-semibold">{TEACHER_ADMIN_EMAIL}</span>) pour enregistrer vos sujets <strong>définitivement dans le Cloud</strong> pour tous les candidats.
+                  <strong>Connexion recommandée :</strong> connectez-vous avec votre compte Google enseignant habilité pour enregistrer vos sujets <strong>définitivement dans le Cloud</strong> pour tous les candidats.
                 </p>
                 <button
                   type="button"
@@ -7297,6 +7321,7 @@ export default function App() {
                 <div className="relative">
                   <input
                     type={showTeacherKeyPlain ? 'text' : 'password'}
+                    name="teacher_habilitation_key_field"
                     required
                     value={teacherInputKey}
                     onChange={(e) => {
@@ -7304,6 +7329,10 @@ export default function App() {
                       if (teacherAuthError) setTeacherAuthError('');
                     }}
                     placeholder="Saisissez la clé d'habilitation..."
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    spellCheck={false}
                     className="w-full px-3.5 py-2.5 pr-10 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-slate-900 outline-none transition"
                   />
                   <button
@@ -7692,13 +7721,16 @@ export default function App() {
                 <div className="relative">
                   <input
                     type={showCandidatePassword ? 'text' : 'password'}
+                    name="candidate_session_code_field"
                     value={candidatePasswordInput}
                     onChange={(e) => setCandidatePasswordInput(e.target.value)}
                     placeholder="Saisissez le mot de passe actuel..."
                     className="w-full py-3 pl-4 pr-12 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none text-sm transition"
                     required
-                    autoFocus
-                    autoComplete="current-password"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    spellCheck={false}
                   />
                   <button
                     type="button"
