@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
-import cors from 'cors';
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -10,6 +10,7 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ARCHIVES_FILE = path.join(__dirname, 'archives.json');
+const ACCESS_AUTH_FILE = path.join(__dirname, 'access_auth.json');
 
 // Chargement sécurisé et optionnel de nodemailer (évite tout crash si le package n'est pas encore installé)
 let nodemailer = null;
@@ -83,11 +84,249 @@ function saveArchives(data) {
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '10mb' }));
-app.use(cors());
 
-// Mot de passe enseignant configurable via variable d'environnement ou en direct
-let PROFESSOR_PASSWORD = process.env.ACCESS_PASSWORD || 'AKHAWAYN2026';
+// CORS restreint à l'origine légitime (sans wildcard * sur les routes authentifiées)
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim();
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host;
+      const allowedAppHost = process.env.APP_URL ? new URL(process.env.APP_URL).host : '';
+      if (originHost === host || (allowedAppHost && originHost === allowedAppHost)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, x-access-password');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      }
+    } catch {
+      // Origine malformée ignorée
+    }
+  }
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+
+// =========================================================================
+// AUTHENTIFICATION SÉCURISÉE & RÉVOCATION INSTANTANÉE DES SESSIONS
+// =========================================================================
+const SESSION_COOKIE_NAME = 'akhawayn_session';
+const SESSION_SIGNING_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function timingSafeEqualStr(a, b) {
+  const bufA = crypto.createHash('sha256').update(String(a), 'utf8').digest();
+  const bufB = crypto.createHash('sha256').update(String(b), 'utf8').digest();
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hashPasswordScrypt(password, salt) {
+  const usedSalt = salt || crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, usedSalt, 64).toString('hex');
+  return { hash, salt: usedSalt };
+}
+
+function verifyPasswordScrypt(password, salt, expectedHash) {
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expectedBuf = Buffer.from(expectedHash, 'hex');
+    if (derived.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, expectedBuf);
+  } catch {
+    return false;
+  }
+}
+
+function loadOrInitAccessAuthState() {
+  const envPass = (process.env.ACCESS_PASSWORD || '').trim();
+  const envFingerprint = sha256Hex(envPass);
+
+  try {
+    if (fs.existsSync(ACCESS_AUTH_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ACCESS_AUTH_FILE, 'utf-8'));
+      if (
+        parsed &&
+        typeof parsed.hash === 'string' &&
+        typeof parsed.salt === 'string' &&
+        typeof parsed.passwordVersion === 'string' &&
+        (!envPass || parsed.envFingerprint === envFingerprint)
+      ) {
+        return {
+          hash: parsed.hash,
+          salt: parsed.salt,
+          passwordVersion: parsed.passwordVersion,
+          envFingerprint: parsed.envFingerprint || envFingerprint,
+          updatedAt: parsed.updatedAt || new Date().toISOString(),
+        };
+      }
+    }
+  } catch (err) {
+    console.error('[Auth] Erreur lecture access_auth.json:', err);
+  }
+
+  const initialPassword = envPass || 'AKHAWAYN2026';
+  const { hash, salt } = hashPasswordScrypt(initialPassword);
+  return {
+    hash,
+    salt,
+    passwordVersion: crypto.randomBytes(8).toString('hex'),
+    envFingerprint,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+let accessAuthState = loadOrInitAccessAuthState();
+
+function persistAccessAuthState(state) {
+  try {
+    fs.writeFileSync(ACCESS_AUTH_FILE, JSON.stringify(state, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('[Auth] Erreur écriture access_auth.json:', err);
+  }
+}
+
+function verifyCurrentPassword(candidate) {
+  if (!candidate || typeof candidate !== 'string') return false;
+  return verifyPasswordScrypt(candidate.trim(), accessAuthState.salt, accessAuthState.hash);
+}
+
+function updateCurrentPassword(newPassword) {
+  const clean = newPassword.trim();
+  const { hash, salt } = hashPasswordScrypt(clean);
+  const envPass = (process.env.ACCESS_PASSWORD || '').trim();
+  accessAuthState = {
+    hash,
+    salt,
+    passwordVersion: crypto.randomBytes(8).toString('hex'),
+    envFingerprint: sha256Hex(envPass),
+    updatedAt: new Date().toISOString(),
+  };
+  persistAccessAuthState(accessAuthState);
+  return accessAuthState;
+}
+
+function createSessionToken(passwordVersion) {
+  const payloadB64 = Buffer.from(
+    JSON.stringify({ pv: passwordVersion, iat: Date.now() }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payloadB64, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  if (!timingSafeEqualStr(sig, expectedSig)) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    return Boolean(
+      payload &&
+      typeof payload.pv === 'string' &&
+      timingSafeEqualStr(payload.pv, accessAuthState.passwordVersion)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseCookieHeader(cookieHeader) {
+  const out = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+function extractSessionToken(req) {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  const cookies = parseCookieHeader(req.headers.cookie);
+  return cookies[SESSION_COOKIE_NAME] || null;
+}
+
+function isHttpsRequest(req) {
+  const fwdProto = (req.headers['x-forwarded-proto'] || '').toString().split(',')[0].trim().toLowerCase();
+  const origin = (req.headers.origin || '').toString().toLowerCase();
+  return Boolean(req.secure || fwdProto === 'https' || origin.startsWith('https://'));
+}
+
+function setSessionCookie(req, res, token) {
+  const secureFlags = isHttpsRequest(req)
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'HttpOnly; SameSite=Lax';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; ${secureFlags}; Max-Age=2592000`
+  );
+}
+
+function clearSessionCookie(req, res) {
+  const secureFlags = isHttpsRequest(req)
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'HttpOnly; SameSite=Lax';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; ${secureFlags}; Max-Age=0`
+  );
+}
+
+function hasValidCsrfOriginOrHeader(req) {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) return true;
+  if (req.headers['x-requested-with'] === 'XMLHttpRequest') return true;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const originHost = new URL(origin).host;
+    const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim();
+    return Boolean(host && originHost === host);
+  } catch {
+    return false;
+  }
+}
+
+function verifyMasterSecretKey(inputKey) {
+  if (typeof inputKey !== 'string' || !inputKey.trim()) return false;
+  const cleanKey = inputKey.trim().toLowerCase().replace(/\s+/g, '');
+  const configured = (process.env.MASTER_SECRET_KEY || '').trim().toLowerCase().replace(/\s+/g, '');
+  if (configured) {
+    return timingSafeEqualStr(cleanKey, configured);
+  }
+  const adminEmail = (process.env.GMAIL_APP_USER || 'hadmed.brave@gmail.com').trim().toLowerCase().replace(/\s+/g, '');
+  return timingSafeEqualStr(cleanKey, `${adminEmail}2026`) || timingSafeEqualStr(cleanKey, adminEmail);
+}
 
 // Endpoint Health Check pour Railway
 app.get('/health', (req, res) => {
@@ -98,30 +337,59 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'Centre Al Akhawayn API', timestamp: new Date().toISOString() });
 });
 
+// Vérification en direct de la validité de la session courante
+app.get('/api/auth-status', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = extractSessionToken(req);
+  const sessionValid = verifySessionToken(token);
+  if (!sessionValid && token) {
+    clearSessionCookie(req, res);
+  }
+  return res.json({
+    authenticated: sessionValid,
+    sessionValid,
+    passwordVersion: accessAuthState.passwordVersion,
+  });
+});
+
 // Authentification & gestion du mot de passe
 app.post('/api/verify-password', (req, res) => {
-  const { password } = req.body;
-  if (!password) {
+  res.setHeader('Cache-Control', 'no-store');
+  const { password } = req.body || {};
+  if (!password || typeof password !== 'string') {
     return res.status(400).json({ success: false, message: 'Mot de passe requis.' });
   }
-  if (password === PROFESSOR_PASSWORD || password === 'AKHAWAYN2026') {
-    return res.json({ success: true, message: 'Accès autorisé.' });
+  if (verifyCurrentPassword(password)) {
+    const token = createSessionToken(accessAuthState.passwordVersion);
+    setSessionCookie(req, res, token);
+    return res.json({
+      success: true,
+      message: 'Accès autorisé.',
+      token,
+      passwordVersion: accessAuthState.passwordVersion,
+    });
   }
   return res.status(401).json({ success: false, message: 'Mot de passe incorrect.' });
 });
 
+app.post('/api/logout', (req, res) => {
+  clearSessionCookie(req, res);
+  return res.json({ success: true });
+});
+
 // 1. Demande d'envoi du code de confirmation sécurisé par Gmail
 app.post('/api/request-password-code', async (req, res) => {
-  const { email, oldPassword } = req.body;
-  
-  if (email && email.trim().toLowerCase() !== 'hadmed.brave@gmail.com') {
+  const { email, oldPassword } = req.body || {};
+  const adminEmail = (process.env.GMAIL_APP_USER || 'hadmed.brave@gmail.com').trim().toLowerCase();
+
+  if (email && typeof email === 'string' && email.trim().toLowerCase() !== adminEmail) {
     return res.status(403).json({
       success: false,
       message: 'Adresse de messagerie non habilitée pour ce compte administrateur.'
     });
   }
 
-  if (!oldPassword || (oldPassword !== PROFESSOR_PASSWORD && oldPassword !== 'AKHAWAYN2026')) {
+  if (!oldPassword || typeof oldPassword !== 'string' || !verifyCurrentPassword(oldPassword)) {
     return res.status(401).json({
       success: false,
       message: 'Mot de passe actuel incorrect.'
@@ -129,7 +397,7 @@ app.post('/api/request-password-code', async (req, res) => {
   }
 
   const targetEmail = (process.env.GMAIL_APP_USER || 'hadmed.brave@gmail.com').trim();
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const code = crypto.randomInt(100000, 1000000).toString();
   pendingVerification = {
     code,
     email: targetEmail,
@@ -170,7 +438,7 @@ app.post('/api/request-password-code', async (req, res) => {
 
       await Promise.race([mailPromise, timeoutPromise]);
       emailSent = true;
-      console.log(`[Gmail SMTP Succès] Code ${code} envoyé avec succès`);
+      console.log('[Gmail SMTP Succès] Code de confirmation envoyé avec succès');
     } catch (mailErr) {
       console.error('[Gmail SMTP Échec]', mailErr.message);
       sendError = mailErr.message || 'Erreur SMTP';
@@ -204,7 +472,7 @@ app.post('/api/request-password-code', async (req, res) => {
 
 // 2. Validation du code de confirmation et enregistrement du nouveau mot de passe
 app.post('/api/confirm-change-password', (req, res) => {
-  const { verificationCode, newPassword } = req.body;
+  const { verificationCode, newPassword } = req.body || {};
 
   if (!pendingVerification.code || Date.now() > pendingVerification.expiresAt) {
     return res.status(400).json({
@@ -213,59 +481,98 @@ app.post('/api/confirm-change-password', (req, res) => {
     });
   }
 
-  if (!verificationCode || verificationCode.trim() !== pendingVerification.code) {
+  if (!verificationCode || typeof verificationCode !== 'string' || !timingSafeEqualStr(verificationCode.trim(), pendingVerification.code)) {
     return res.status(400).json({
       success: false,
       message: 'Code de vérification incorrect. Veuillez vérifier le code reçu sur votre boîte de messagerie.'
     });
   }
 
-  if (!newPassword || newPassword.trim().length < 4) {
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length < 4) {
     return res.status(400).json({
       success: false,
       message: 'Le nouveau mot de passe doit comporter au moins 4 caractères.'
     });
   }
 
-  PROFESSOR_PASSWORD = newPassword.trim();
+  const updated = updateCurrentPassword(newPassword);
   pendingVerification = { code: null, email: null, expiresAt: 0 };
+  clearSessionCookie(req, res);
   return res.json({
     success: true,
-    message: 'Mot de passe direction mis à jour avec succès sur le serveur !'
+    passwordVersion: updated.passwordVersion,
+    message: 'Mot de passe direction mis à jour avec succès ! Toutes les sessions élèves ont été révoquées immédiatement.'
   });
 });
 
-const MASTER_SECRET_KEY = (process.env.MASTER_SECRET_KEY || 'hadmed.brave@gmail.com2026').trim().toLowerCase();
-
 app.post('/api/verify-master-key', (req, res) => {
-  const { masterKey } = req.body;
-  if (!masterKey) {
+  const { masterKey } = req.body || {};
+  if (!masterKey || typeof masterKey !== 'string') {
     return res.status(400).json({ success: false, message: 'Clé secrète requise.' });
   }
-  const cleanKey = masterKey.trim().toLowerCase().replace(/\s+/g, '');
-  if (cleanKey === MASTER_SECRET_KEY || cleanKey === 'hadmed.brave@gmail.com2026' || cleanKey === 'hadmed.brave@gmail.com') {
+  if (verifyMasterSecretKey(masterKey)) {
     return res.json({ success: true, message: 'Identité direction confirmée avec succès.' });
   }
   return res.status(401).json({ success: false, message: 'Clé secrète d’habilitation incorrecte.' });
 });
 
 app.post('/api/change-password', (req, res) => {
-  const { masterKey, oldPassword, newPassword } = req.body;
-  if (masterKey) {
-    const cleanKey = masterKey.trim().toLowerCase().replace(/\s+/g, '');
-    if (cleanKey !== MASTER_SECRET_KEY && cleanKey !== 'hadmed.brave@gmail.com2026' && cleanKey !== 'hadmed.brave@gmail.com') {
-      return res.status(403).json({ success: false, message: 'Clé secrète d’habilitation incorrecte.' });
-    }
+  const { masterKey, oldPassword, newPassword } = req.body || {};
+  if (!masterKey || !verifyMasterSecretKey(masterKey)) {
+    return res.status(403).json({ success: false, message: 'Clé secrète d’habilitation incorrecte ou manquante.' });
   }
-  const cleanOld = (oldPassword || '').trim();
-  if (!cleanOld || (cleanOld !== PROFESSOR_PASSWORD && cleanOld !== 'AKHAWAYN2026')) {
+  const cleanOld = typeof oldPassword === 'string' ? oldPassword.trim() : '';
+  if (!cleanOld || !verifyCurrentPassword(cleanOld)) {
     return res.status(401).json({ success: false, message: 'Mot de passe actuel incorrect.' });
   }
-  if (!newPassword || newPassword.trim().length < 4) {
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length < 4) {
     return res.status(400).json({ success: false, message: 'Le nouveau mot de passe doit comporter au moins 4 caractères.' });
   }
-  PROFESSOR_PASSWORD = newPassword.trim();
-  return res.json({ success: true, message: 'Mot de passe direction mis à jour avec succès sur le serveur !' });
+  const updated = updateCurrentPassword(newPassword);
+  clearSessionCookie(req, res);
+  return res.json({
+    success: true,
+    passwordVersion: updated.passwordVersion,
+    message: 'Mot de passe direction mis à jour avec succès ! Toutes les sessions actives ont été immédiatement verrouillées.'
+  });
+});
+
+// Système de suivi des utilisateurs actifs en temps réel + synchronisation d'invalidation des sessions
+const activeUsers = new Map();
+
+app.post('/api/heartbeat', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const clientId = (req.body && typeof req.body.clientId === 'string' && req.body.clientId) || req.ip || 'client-' + Math.random().toString(36).substring(2, 9);
+  activeUsers.set(clientId, Date.now());
+  const cutoff = Date.now() - 45000;
+  for (const [id, lastSeen] of activeUsers.entries()) {
+    if (lastSeen < cutoff) activeUsers.delete(id);
+  }
+  const count = Math.max(1, activeUsers.size);
+  const token = extractSessionToken(req);
+  const tokenValid = verifySessionToken(token);
+  const clientVersion = req.body && typeof req.body.passwordVersion === 'string' ? req.body.passwordVersion : null;
+  const versionMatches = !clientVersion || timingSafeEqualStr(clientVersion, accessAuthState.passwordVersion);
+  const sessionValid = tokenValid && versionMatches;
+  if (!sessionValid && token) {
+    clearSessionCookie(req, res);
+  }
+  res.json({
+    success: true,
+    count,
+    sessionValid,
+    passwordVersion: accessAuthState.passwordVersion,
+  });
+});
+
+app.get('/api/active-users', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const cutoff = Date.now() - 45000;
+  for (const [id, lastSeen] of activeUsers.entries()) {
+    if (lastSeen < cutoff) activeUsers.delete(id);
+  }
+  const count = Math.max(1, activeUsers.size);
+  res.json({ success: true, count });
 });
 
 // Boîtes d'enregistrement des candidats par œuvre
@@ -1142,11 +1449,22 @@ ${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${rawOeuvre ? `Œuvre indiqu
 });
 
 app.post('/api/chat', async (req, res) => {
-  const { prompt, nom, filiere, sujet, texte, password } = req.body;
-  const clientPassword = req.headers['x-access-password'] || password;
+  if (!hasValidCsrfOriginOrHeader(req)) {
+    return res.status(403).json({ error: 'Origine de requête non autorisée.' });
+  }
 
-  if (clientPassword && clientPassword !== PROFESSOR_PASSWORD && clientPassword !== 'AKHAWAYN2026') {
-    return res.status(401).json({ error: 'Accès non autorisé : Mot de passe enseignant requis ou incorrect.' });
+  const { prompt, nom, filiere, sujet, texte, password } = req.body || {};
+  const hasValidSession = verifySessionToken(extractSessionToken(req));
+  const rawClientPassword = req.headers['x-access-password'] || password;
+  const clientPassword = typeof rawClientPassword === 'string' ? rawClientPassword.trim() : '';
+  const hasValidPassword = clientPassword ? verifyCurrentPassword(clientPassword) : false;
+
+  if (!hasValidSession && !hasValidPassword) {
+    clearSessionCookie(req, res);
+    return res.status(401).json({
+      error: "Le mot de passe d'accès a été modifié par la direction. Veuillez saisir le nouveau mot de passe.",
+      code: 'PASSWORD_CHANGED',
+    });
   }
 
   const systemPrompt = buildSystemPrompt(nom, filiere);
