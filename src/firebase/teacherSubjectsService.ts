@@ -63,7 +63,7 @@ export async function signInTeacherWithGoogle(): Promise<{
       await signOut(auth);
       return {
         success: false,
-        message: `Le compte ${user.email || 'sélectionné'} n'est pas habilité. Veuillez vous connecter avec le compte enseignant ${TEACHER_ADMIN_EMAIL}.`,
+        message: "Ce compte Google n'est pas habilité. Veuillez vous connecter avec le compte Google enseignant autorisé.",
       };
     }
     return { success: true, user };
