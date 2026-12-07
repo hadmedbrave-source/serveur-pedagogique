@@ -1,16 +1,17 @@
 import 'dotenv/config';
 import express from 'express';
-import cors from 'cors';
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import OpenAI from 'openai';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 import nodemailer from 'nodemailer';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ARCHIVES_FILE = path.join(__dirname, 'archives.json');
+const ACCESS_AUTH_FILE = path.join(__dirname, 'access_auth.json');
 
 // Transporteur SMTP pour l'envoi du code de sécurité par Gmail
 let mailTransporter: any = null;
@@ -73,40 +74,316 @@ function saveArchives(data: any) {
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '10mb' }));
-app.use(cors());
 
-// Mot de passe enseignant configurable sur le serveur
-let PROFESSOR_PASSWORD = process.env.ACCESS_PASSWORD || 'AKHAWAYN2026';
+// CORS restreint à l'origine légitime (sans wildcard * sur les routes authentifiées)
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim();
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host;
+      const allowedAppHost = process.env.APP_URL ? new URL(process.env.APP_URL).host : '';
+      if (originHost === host || (allowedAppHost && originHost === allowedAppHost)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, x-access-password');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      }
+    } catch {
+      // Origine malformée ignorée
+    }
+  }
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+
+// =========================================================================
+// AUTHENTIFICATION SÉCURISÉE & RÉVOCATION INSTANTANÉE DES SESSIONS
+// =========================================================================
+const SESSION_COOKIE_NAME = 'akhawayn_session';
+const SESSION_SIGNING_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+interface AccessAuthState {
+  hash: string;
+  salt: string;
+  passwordVersion: string;
+  envFingerprint: string;
+  updatedAt: string;
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const bufB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hashPasswordScrypt(password: string, salt?: string): { hash: string; salt: string } {
+  const usedSalt = salt || crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, usedSalt, 64).toString('hex');
+  return { hash, salt: usedSalt };
+}
+
+function verifyPasswordScrypt(password: string, salt: string, expectedHash: string): boolean {
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expectedBuf = Buffer.from(expectedHash, 'hex');
+    if (derived.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, expectedBuf);
+  } catch {
+    return false;
+  }
+}
+
+function loadOrInitAccessAuthState(): AccessAuthState {
+  const envPass = (process.env.ACCESS_PASSWORD || '').trim();
+  const envFingerprint = sha256Hex(envPass);
+
+  try {
+    if (fs.existsSync(ACCESS_AUTH_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ACCESS_AUTH_FILE, 'utf-8'));
+      if (
+        parsed &&
+        typeof parsed.hash === 'string' &&
+        typeof parsed.salt === 'string' &&
+        typeof parsed.passwordVersion === 'string' &&
+        (!envPass || parsed.envFingerprint === envFingerprint)
+      ) {
+        return {
+          hash: parsed.hash,
+          salt: parsed.salt,
+          passwordVersion: parsed.passwordVersion,
+          envFingerprint: parsed.envFingerprint || envFingerprint,
+          updatedAt: parsed.updatedAt || new Date().toISOString(),
+        };
+      }
+    }
+  } catch (err) {
+    console.error('[Auth] Erreur lecture access_auth.json:', err);
+  }
+
+  const initialPassword = envPass || 'AKHAWAYN2026';
+  const { hash, salt } = hashPasswordScrypt(initialPassword);
+  return {
+    hash,
+    salt,
+    passwordVersion: crypto.randomBytes(8).toString('hex'),
+    envFingerprint,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+let accessAuthState: AccessAuthState = loadOrInitAccessAuthState();
+
+function persistAccessAuthState(state: AccessAuthState) {
+  try {
+    fs.writeFileSync(ACCESS_AUTH_FILE, JSON.stringify(state, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('[Auth] Erreur écriture access_auth.json:', err);
+  }
+}
+
+function verifyCurrentPassword(candidate: string): boolean {
+  if (!candidate || typeof candidate !== 'string') return false;
+  return verifyPasswordScrypt(candidate.trim(), accessAuthState.salt, accessAuthState.hash);
+}
+
+function updateCurrentPassword(newPassword: string): AccessAuthState {
+  const clean = newPassword.trim();
+  const { hash, salt } = hashPasswordScrypt(clean);
+  const envPass = (process.env.ACCESS_PASSWORD || '').trim();
+  accessAuthState = {
+    hash,
+    salt,
+    passwordVersion: crypto.randomBytes(8).toString('hex'),
+    envFingerprint: sha256Hex(envPass),
+    updatedAt: new Date().toISOString(),
+  };
+  persistAccessAuthState(accessAuthState);
+  return accessAuthState;
+}
+
+function createSessionToken(passwordVersion: string): string {
+  const payloadB64 = Buffer.from(
+    JSON.stringify({ pv: passwordVersion, iat: Date.now() }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+function verifySessionToken(token: string | null | undefined): boolean {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payloadB64, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  if (!timingSafeEqualStr(sig, expectedSig)) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    return Boolean(
+      payload &&
+      typeof payload.pv === 'string' &&
+      timingSafeEqualStr(payload.pv, accessAuthState.passwordVersion)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+function extractSessionToken(req: express.Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  const cookies = parseCookieHeader(req.headers.cookie);
+  return cookies[SESSION_COOKIE_NAME] || null;
+}
+
+function isHttpsRequest(req: express.Request): boolean {
+  const fwdProto = (req.headers['x-forwarded-proto'] || '').toString().split(',')[0].trim().toLowerCase();
+  const origin = (req.headers.origin || '').toString().toLowerCase();
+  return Boolean(req.secure || fwdProto === 'https' || origin.startsWith('https://'));
+}
+
+function setSessionCookie(req: express.Request, res: express.Response, token: string) {
+  const secureFlags = isHttpsRequest(req)
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'HttpOnly; SameSite=Lax';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; ${secureFlags}; Max-Age=2592000`
+  );
+}
+
+function clearSessionCookie(req: express.Request, res: express.Response) {
+  const secureFlags = isHttpsRequest(req)
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'HttpOnly; SameSite=Lax';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; ${secureFlags}; Max-Age=0`
+  );
+}
+
+function hasValidCsrfOriginOrHeader(req: express.Request): boolean {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) return true;
+  if (req.headers['x-requested-with'] === 'XMLHttpRequest') return true;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const originHost = new URL(origin).host;
+    const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim();
+    return Boolean(host && originHost === host);
+  } catch {
+    return false;
+  }
+}
+
+function verifyMasterSecretKey(inputKey: unknown): boolean {
+  if (typeof inputKey !== 'string' || !inputKey.trim()) return false;
+  const cleanKey = inputKey.trim().toLowerCase().replace(/\s+/g, '');
+  const configured = (process.env.MASTER_SECRET_KEY || '').trim().toLowerCase().replace(/\s+/g, '');
+  if (configured) {
+    return timingSafeEqualStr(cleanKey, configured);
+  }
+  const adminEmail = (process.env.GMAIL_APP_USER || 'hadmed.brave@gmail.com').trim().toLowerCase().replace(/\s+/g, '');
+  return timingSafeEqualStr(cleanKey, `${adminEmail}2026`) || timingSafeEqualStr(cleanKey, adminEmail);
+}
+
 let pendingVerification = {
   code: null as string | null,
   email: null as string | null,
   expiresAt: 0,
 };
 
+// Vérification en direct de la validité de la session courante
+app.get('/api/auth-status', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = extractSessionToken(req);
+  const sessionValid = verifySessionToken(token);
+  if (!sessionValid && token) {
+    clearSessionCookie(req, res);
+  }
+  return res.json({
+    authenticated: sessionValid,
+    sessionValid,
+    passwordVersion: accessAuthState.passwordVersion,
+  });
+});
+
 app.post('/api/verify-password', (req, res) => {
-  const { password } = req.body;
-  if (!password) {
+  res.setHeader('Cache-Control', 'no-store');
+  const { password } = req.body || {};
+  if (!password || typeof password !== 'string') {
     return res.status(400).json({ success: false, message: 'Mot de passe requis.' });
   }
-  if (password === PROFESSOR_PASSWORD || password === 'AKHAWAYN2026') {
-    return res.json({ success: true, message: 'Accès autorisé.' });
+  if (verifyCurrentPassword(password)) {
+    const token = createSessionToken(accessAuthState.passwordVersion);
+    setSessionCookie(req, res, token);
+    return res.json({
+      success: true,
+      message: 'Accès autorisé.',
+      token,
+      passwordVersion: accessAuthState.passwordVersion,
+    });
   }
   return res.status(401).json({ success: false, message: 'Mot de passe incorrect.' });
 });
 
+app.post('/api/logout', (req, res) => {
+  clearSessionCookie(req, res);
+  return res.json({ success: true });
+});
+
 // 1. Demande d'envoi du code de confirmation sécurisé
 app.post('/api/request-password-code', async (req, res) => {
-  const { email, oldPassword } = req.body;
-  
-  if (email && email.trim().toLowerCase() !== 'hadmed.brave@gmail.com') {
+  const { email, oldPassword } = req.body || {};
+  const adminEmail = (process.env.GMAIL_APP_USER || 'hadmed.brave@gmail.com').trim().toLowerCase();
+
+  if (email && typeof email === 'string' && email.trim().toLowerCase() !== adminEmail) {
     return res.status(403).json({
       success: false,
       message: 'Adresse de messagerie non habilitée pour ce compte administrateur.'
     });
   }
 
-  if (!oldPassword || (oldPassword !== PROFESSOR_PASSWORD && oldPassword !== 'AKHAWAYN2026')) {
+  if (!oldPassword || typeof oldPassword !== 'string' || !verifyCurrentPassword(oldPassword)) {
     return res.status(401).json({
       success: false,
       message: 'Mot de passe actuel incorrect.'
@@ -114,7 +391,7 @@ app.post('/api/request-password-code', async (req, res) => {
   }
 
   const targetEmail = (process.env.GMAIL_APP_USER || 'hadmed.brave@gmail.com').trim();
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const code = crypto.randomInt(100000, 1000000).toString();
   pendingVerification = {
     code,
     email: targetEmail,
@@ -156,7 +433,7 @@ app.post('/api/request-password-code', async (req, res) => {
 
       await Promise.race([mailPromise, timeoutPromise]);
       emailSent = true;
-      console.log(`[Gmail SMTP Succès] Code ${code} expédié avec succès`);
+      console.log('[Gmail SMTP Succès] Code de confirmation expédié avec succès');
     } catch (err: any) {
       console.error('[Gmail SMTP Erreur d’envoi]', err);
       sendError = err.message || 'Erreur SMTP';
@@ -188,7 +465,7 @@ app.post('/api/request-password-code', async (req, res) => {
 
 // 2. Validation du code de confirmation et enregistrement du nouveau mot de passe
 app.post('/api/confirm-change-password', (req, res) => {
-  const { verificationCode, newPassword } = req.body;
+  const { verificationCode, newPassword } = req.body || {};
 
   if (!pendingVerification.code || Date.now() > pendingVerification.expiresAt) {
     return res.status(400).json({
@@ -197,65 +474,67 @@ app.post('/api/confirm-change-password', (req, res) => {
     });
   }
 
-  if (!verificationCode || verificationCode.trim() !== pendingVerification.code) {
+  if (!verificationCode || typeof verificationCode !== 'string' || !timingSafeEqualStr(verificationCode.trim(), pendingVerification.code)) {
     return res.status(400).json({
       success: false,
       message: 'Code de vérification incorrect. Veuillez vérifier le code reçu sur votre boîte de messagerie.'
     });
   }
 
-  if (!newPassword || newPassword.trim().length < 4) {
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length < 4) {
     return res.status(400).json({
       success: false,
       message: 'Le nouveau mot de passe doit comporter au moins 4 caractères.'
     });
   }
 
-  PROFESSOR_PASSWORD = newPassword.trim();
+  const updated = updateCurrentPassword(newPassword);
   pendingVerification = { code: null, email: null, expiresAt: 0 };
+  clearSessionCookie(req, res);
   return res.json({
     success: true,
-    message: 'Mot de passe direction mis à jour avec succès sur le serveur !'
+    passwordVersion: updated.passwordVersion,
+    message: 'Mot de passe direction mis à jour avec succès ! Toutes les sessions élèves ont été révoquées immédiatement.'
   });
 });
 
-const MASTER_SECRET_KEY = (process.env.MASTER_SECRET_KEY || 'hadmed.brave@gmail.com2026').trim().toLowerCase();
-
 app.post('/api/verify-master-key', (req, res) => {
-  const { masterKey } = req.body;
-  if (!masterKey) {
+  const { masterKey } = req.body || {};
+  if (!masterKey || typeof masterKey !== 'string') {
     return res.status(400).json({ success: false, message: 'Clé secrète requise.' });
   }
-  const cleanKey = masterKey.trim().toLowerCase().replace(/\s+/g, '');
-  if (cleanKey === MASTER_SECRET_KEY || cleanKey === 'hadmed.brave@gmail.com2026' || cleanKey === 'hadmed.brave@gmail.com') {
+  if (verifyMasterSecretKey(masterKey)) {
     return res.json({ success: true, message: 'Identité direction confirmée avec succès.' });
   }
   return res.status(401).json({ success: false, message: 'Clé secrète d’habilitation incorrecte.' });
 });
 
 app.post('/api/change-password', (req, res) => {
-  const { masterKey, oldPassword, newPassword } = req.body;
-  if (masterKey) {
-    const cleanKey = masterKey.trim().toLowerCase().replace(/\s+/g, '');
-    if (cleanKey !== MASTER_SECRET_KEY && cleanKey !== 'hadmed.brave@gmail.com2026' && cleanKey !== 'hadmed.brave@gmail.com') {
-      return res.status(403).json({ success: false, message: 'Clé secrète d’habilitation incorrecte.' });
-    }
+  const { masterKey, oldPassword, newPassword } = req.body || {};
+  if (!masterKey || !verifyMasterSecretKey(masterKey)) {
+    return res.status(403).json({ success: false, message: 'Clé secrète d’habilitation incorrecte ou manquante.' });
   }
-  const cleanOld = (oldPassword || '').trim();
-  if (!cleanOld || (cleanOld !== PROFESSOR_PASSWORD && cleanOld !== 'AKHAWAYN2026')) {
+  const cleanOld = typeof oldPassword === 'string' ? oldPassword.trim() : '';
+  if (!cleanOld || !verifyCurrentPassword(cleanOld)) {
     return res.status(401).json({ success: false, message: 'Mot de passe actuel incorrect.' });
   }
-  if (!newPassword || newPassword.trim().length < 4) {
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length < 4) {
     return res.status(400).json({ success: false, message: 'Le nouveau mot de passe doit comporter au moins 4 caractères.' });
   }
-  PROFESSOR_PASSWORD = newPassword.trim();
-  return res.json({ success: true, message: 'Mot de passe direction mis à jour avec succès sur le serveur !' });
+  const updated = updateCurrentPassword(newPassword);
+  clearSessionCookie(req, res);
+  return res.json({
+    success: true,
+    passwordVersion: updated.passwordVersion,
+    message: 'Mot de passe direction mis à jour avec succès ! Toutes les sessions actives ont été immédiatement verrouillées.'
+  });
 });
 
-// Système de suivi des utilisateurs actifs en temps réel
+// Système de suivi des utilisateurs actifs en temps réel + synchronisation d'invalidation des sessions
 const activeUsers = new Map<string, number>();
 
 app.post('/api/heartbeat', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const clientId = (req.body?.clientId as string) || (req.ip as string) || 'client-' + Math.random().toString(36).substring(2, 9);
   activeUsers.set(clientId, Date.now());
   const cutoff = Date.now() - 45000;
@@ -263,10 +542,24 @@ app.post('/api/heartbeat', (req, res) => {
     if (lastSeen < cutoff) activeUsers.delete(id);
   }
   const count = Math.max(1, activeUsers.size);
-  res.json({ success: true, count });
+  const token = extractSessionToken(req);
+  const tokenValid = verifySessionToken(token);
+  const clientVersion = typeof req.body?.passwordVersion === 'string' ? req.body.passwordVersion : null;
+  const versionMatches = !clientVersion || timingSafeEqualStr(clientVersion, accessAuthState.passwordVersion);
+  const sessionValid = tokenValid && versionMatches;
+  if (!sessionValid && token) {
+    clearSessionCookie(req, res);
+  }
+  res.json({
+    success: true,
+    count,
+    sessionValid,
+    passwordVersion: accessAuthState.passwordVersion,
+  });
 });
 
 app.get('/api/active-users', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const cutoff = Date.now() - 45000;
   for (const [id, lastSeen] of activeUsers.entries()) {
     if (lastSeen < cutoff) activeUsers.delete(id);
@@ -516,7 +809,14 @@ app.get('/api/health', (req, res) => {
 // Initialize Gemini client as fallback or primary if configured
 const geminiApiKey = process.env.GEMINI_API_KEY;
 const gemini = geminiApiKey && geminiApiKey !== 'MY_GEMINI_API_KEY' && geminiApiKey.trim() !== ''
-  ? new GoogleGenAI({ apiKey: geminiApiKey })
+  ? new GoogleGenAI({
+      apiKey: geminiApiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    })
   : null;
 
 function isCandidateDirectStartWithDevAndConcl(texte: string): boolean {
@@ -1133,13 +1433,376 @@ OBLIGATION ABSOLUE : CE BLOC DOIT TOUJOURS ÊTRE ENTIÈREMENT RÉDIGÉ POUR TOUS
   - Les exemples de l'œuvre en gras : <strong>exemple précis de l'œuvre</strong> ou **exemple précis**.
   - Ne JAMAIS écrire d'étiquette scolaire comme "Introduction :" ou "I. Thèse".)`;
 
-app.post('/api/chat', async (req, res) => {
-  const { prompt, nom, filiere, sujet, texte, password } = req.body;
-  const clientPassword = req.headers['x-access-password'] || password;
+// =========================================================================
+// ANALYSE PÉDAGOGIQUE SUR MESURE D'UN SUJET POUR L'ATELIER DE PRODUCTION
+// =========================================================================
+const ALLOWED_ATELIER_OEUVRES = [
+  'La Boîte à Merveilles',
+  'Antigone',
+  'Le Dernier Jour d’un Condamné',
+  'Sujet de Société Général',
+] as const;
 
-  // Accept default password or configured password
-  if (clientPassword && clientPassword !== PROFESSOR_PASSWORD && clientPassword !== 'AKHAWAYN2026') {
-    return res.status(401).json({ error: 'Accès non autorisé : Mot de passe enseignant requis ou incorrect.' });
+function normalizeAtelierOeuvre(raw: unknown): string {
+  const s = String(raw || '').trim();
+  if (s === "Le Dernier Jour d'un Condamné" || s === 'Le Dernier Jour d’un Condamné') {
+    return 'Le Dernier Jour d’un Condamné';
+  }
+  if ((ALLOWED_ATELIER_OEUVRES as readonly string[]).includes(s)) {
+    return s;
+  }
+  const low = s.toLowerCase();
+  if (low.includes('boîte') || low.includes('boite')) return 'La Boîte à Merveilles';
+  if (low.includes('antigone')) return 'Antigone';
+  if (low.includes('condamn')) return 'Le Dernier Jour d’un Condamné';
+  return 'Sujet de Société Général';
+}
+
+function sanitizeAtelierString(val: unknown, maxLen = 600): string {
+  if (typeof val !== 'string') return '';
+  return val.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeAtelierAnalysisPayload(parsed: any) {
+  if (!parsed || typeof parsed !== 'object') return null;
+  const themeName = sanitizeAtelierString(parsed.themeName, 220);
+  const these1 = sanitizeAtelierString(parsed.these1, 350);
+  const these2 = sanitizeAtelierString(parsed.these2, 350);
+  const questionCentrale = sanitizeAtelierString(parsed.questionCentrale, 320).replace(/[?.\s]+$/, '');
+  if (!themeName || !these1 || !these2 || !questionCentrale) {
+    return null;
+  }
+
+  const sanitizeExamples = (arr: unknown, pole: 'these' | 'antithese') => {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .slice(0, 3)
+      .map((item: any, idx: number) => {
+        const situation = sanitizeAtelierString(item?.situation, 220);
+        const phraseComplete = sanitizeAtelierString(item?.phraseComplete, 550);
+        const analyse = sanitizeAtelierString(item?.analyse, 350);
+        const argumentLie = sanitizeAtelierString(item?.argumentLie, 260);
+        const explicationArgument = sanitizeAtelierString(item?.explicationArgument, 350);
+        if (!situation || !phraseComplete) return null;
+        return {
+          id: `ai-${pole}-${idx + 1}`,
+          theme: themeName,
+          argumentLie: argumentLie || (pole === 'these' ? these1 : these2),
+          explicationArgument: explicationArgument || analyse,
+          keywords: [],
+          connecteur: sanitizeAtelierString(item?.connecteur, 40) || 'Par exemple,',
+          situation,
+          phraseComplete,
+          analyse: analyse || `Cet exemple illustre directement ${themeName}.`,
+          pole,
+        };
+      })
+      .filter(Boolean);
+  };
+
+  const sanitizeModelArgs = (arr: unknown, prefix: string) => {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .slice(0, 3)
+      .map((item: any, idx: number) => {
+        const titreCourt = sanitizeAtelierString(item?.titreCourt, 120);
+        const argumentClair = sanitizeAtelierString(item?.argumentClair, 350);
+        const explicationSimple = sanitizeAtelierString(item?.explicationSimple, 420);
+        const exempleAssocie = sanitizeAtelierString(item?.exempleAssocie, 420);
+        if (!titreCourt || !argumentClair) return null;
+        return {
+          id: `ai-arg-${prefix}-${idx + 1}`,
+          titreCourt,
+          argumentClair,
+          explicationSimple: explicationSimple || `En effet, ${argumentClair.charAt(0).toLowerCase()}${argumentClair.slice(1)}`,
+          exempleAssocie,
+        };
+      })
+      .filter(Boolean);
+  };
+
+  const ensureEnEffet = (s: string) => {
+    const clean = sanitizeAtelierString(s, 420);
+    if (!clean) return '';
+    return /^(en effet|car|parce que|en réalité|ainsi|de fait)/i.test(clean) ? clean : `En effet, ${clean.charAt(0).toLowerCase()}${clean.slice(1)}`;
+  };
+
+  const ouvertureRaw = sanitizeAtelierString(parsed.ouvertureDialectique, 320);
+  const ouvertureDialectique = ouvertureRaw
+    ? ouvertureRaw.endsWith('?')
+      ? ouvertureRaw
+      : `${ouvertureRaw.replace(/[.!\s]+$/, '')} ?`
+    : '';
+
+  return {
+    themeName,
+    oeuvreProbable: normalizeAtelierOeuvre(parsed.oeuvreProbable),
+    these1,
+    these1Explication: ensureEnEffet(parsed.these1Explication || ''),
+    these2,
+    these2Explication: ensureEnEffet(parsed.these2Explication || ''),
+    questionCentrale,
+    syntheseDialectique: sanitizeAtelierString(parsed.syntheseDialectique, 380),
+    ouvertureDialectique,
+    hasDualOptions: Boolean(parsed.hasDualOptions),
+    optionAName: sanitizeAtelierString(parsed.optionAName, 160),
+    optionBName: sanitizeAtelierString(parsed.optionBName, 160),
+    theseSimpleAvis: sanitizeAtelierString(parsed.theseSimpleAvis, 350) || these1,
+    arg1Simple: sanitizeAtelierString(parsed.arg1Simple, 350) || these1,
+    arg1SimpleExplication: ensureEnEffet(parsed.arg1SimpleExplication || parsed.these1Explication || ''),
+    arg2Simple: sanitizeAtelierString(parsed.arg2Simple, 350) || these1,
+    arg2SimpleExplication: ensureEnEffet(parsed.arg2SimpleExplication || ''),
+    questionSimple: sanitizeAtelierString(parsed.questionSimple, 320).replace(/[?.\s]+$/, '') || questionCentrale,
+    conclusionFerme: sanitizeAtelierString(parsed.conclusionFerme, 350) || these1,
+    theseSimpleAvisAlt: sanitizeAtelierString(parsed.theseSimpleAvisAlt, 350) || these2,
+    arg1SimpleAlt: sanitizeAtelierString(parsed.arg1SimpleAlt, 350) || these2,
+    arg1SimpleExplicationAlt: ensureEnEffet(parsed.arg1SimpleExplicationAlt || parsed.these2Explication || ''),
+    arg2SimpleAlt: sanitizeAtelierString(parsed.arg2SimpleAlt, 350) || these2,
+    arg2SimpleExplicationAlt: ensureEnEffet(parsed.arg2SimpleExplicationAlt || ''),
+    questionSimpleAlt: sanitizeAtelierString(parsed.questionSimpleAlt, 320).replace(/[?.\s]+$/, '') || questionCentrale,
+    conclusionFermeAlt: sanitizeAtelierString(parsed.conclusionFermeAlt, 350) || these2,
+    exemplesAxe1: sanitizeExamples(parsed.exemplesAxe1, 'these'),
+    exemplesAxe2: sanitizeExamples(parsed.exemplesAxe2, 'antithese'),
+    modelArgsAxe1: sanitizeModelArgs(parsed.modelArgsAxe1, 'axe1'),
+    modelArgsAxe2: sanitizeModelArgs(parsed.modelArgsAxe2, 'axe2'),
+  };
+}
+
+const ATELIER_ANALYSIS_SYSTEM_INSTRUCTION = `Tu es un professeur agrégé de français spécialiste de l'Examen Régional de 1ère Année Baccalauréat au Maroc (œuvres au programme : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
+Ta mission : analyser avec une fidélité absolue le sujet exact fourni par l'enseignant ou le candidat, et produire un objet JSON strict pour alimenter l'Atelier de Production Écrite.
+
+RÈGLES PÉDAGOGIQUES STRICTES :
+1. FIDÉLITÉ 100% AU SUJET : Ne dévie JAMAIS vers un autre thème (par exemple, ne parle jamais d'autorité parentale si le sujet parle de la dignité face à la ruine ou au travail).
+2. LANGUE FRANÇAISE CLAIRE & NATURELLE (niveau 1ère Bac) : phrases fluides, simples, élégantes, jamais pompeuses ni artificielles.
+3. GRAMMAIRE DES CLAUSES (TRÈS IMPORTANT car elles seront insérées dans des patrons de phrases) :
+   - themeName : groupe nominal avec article minuscule en début de phrase (ex: "la préservation de la dignité et de l'honneur face aux difficultés matérielles").
+   - these1 et these2 : propositions complètes commençant par une minuscule (sauf nom propre), SANS connecteur ("Certains pensent que", "En revanche", etc.) et SANS point final (ex: "il faut préserver sa dignité et son honneur même face à la pauvreté").
+   - these1Explication et these2Explication : phrases complètes commençant par "En effet, " et se terminant par un point.
+   - questionCentrale, questionSimple, questionSimpleAlt : questions directes commençant par une minuscule et SANS point d'interrogation final (ex: "faut-il préserver sa dignité à tout prix ou privilégier d'abord les besoins matériels").
+   - syntheseDialectique et conclusionFerme / conclusionFermeAlt : propositions commençant par une minuscule, SANS point final, prêtes à suivre "que ...".
+   - ouvertureDialectique : question d'ouverture complète commençant par une minuscule et se terminant par "?".
+4. EXEMPLES LITTÉRAIRES PRÉCIS :
+   - Si le sujet porte sur une des 3 œuvres, TOUS les exemples de exemplesAxe1 et exemplesAxe2 doivent venir EXCLUSIVEMENT de cette œuvre précise (personnages, scènes et détails réels et fidèles au roman/pièce, JAMAIS inventés).
+   - Si le sujet est un "Sujet de Société Général", propose des exemples concrets et réalistes de la vie quotidienne.
+   - Les exemples de exemplesAxe1 doivent illustrer these1 ; ceux de exemplesAxe2 doivent illustrer these2 (et être différents de ceux de l'Axe 1).
+5. Réponds UNIQUEMENT en JSON valide respectant exactement les clés demandées.`;
+
+const ATELIER_GEMINI_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    themeName: { type: Type.STRING },
+    oeuvreProbable: { type: Type.STRING },
+    these1: { type: Type.STRING },
+    these1Explication: { type: Type.STRING },
+    these2: { type: Type.STRING },
+    these2Explication: { type: Type.STRING },
+    questionCentrale: { type: Type.STRING },
+    syntheseDialectique: { type: Type.STRING },
+    ouvertureDialectique: { type: Type.STRING },
+    hasDualOptions: { type: Type.BOOLEAN },
+    optionAName: { type: Type.STRING },
+    optionBName: { type: Type.STRING },
+    theseSimpleAvis: { type: Type.STRING },
+    arg1Simple: { type: Type.STRING },
+    arg1SimpleExplication: { type: Type.STRING },
+    arg2Simple: { type: Type.STRING },
+    arg2SimpleExplication: { type: Type.STRING },
+    questionSimple: { type: Type.STRING },
+    conclusionFerme: { type: Type.STRING },
+    theseSimpleAvisAlt: { type: Type.STRING },
+    arg1SimpleAlt: { type: Type.STRING },
+    arg1SimpleExplicationAlt: { type: Type.STRING },
+    arg2SimpleAlt: { type: Type.STRING },
+    arg2SimpleExplicationAlt: { type: Type.STRING },
+    questionSimpleAlt: { type: Type.STRING },
+    conclusionFermeAlt: { type: Type.STRING },
+    exemplesAxe1: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          situation: { type: Type.STRING },
+          connecteur: { type: Type.STRING },
+          phraseComplete: { type: Type.STRING },
+          analyse: { type: Type.STRING },
+          argumentLie: { type: Type.STRING },
+          explicationArgument: { type: Type.STRING },
+        },
+        required: ['situation', 'phraseComplete', 'analyse'],
+      },
+    },
+    exemplesAxe2: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          situation: { type: Type.STRING },
+          connecteur: { type: Type.STRING },
+          phraseComplete: { type: Type.STRING },
+          analyse: { type: Type.STRING },
+          argumentLie: { type: Type.STRING },
+          explicationArgument: { type: Type.STRING },
+        },
+        required: ['situation', 'phraseComplete', 'analyse'],
+      },
+    },
+    modelArgsAxe1: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          titreCourt: { type: Type.STRING },
+          argumentClair: { type: Type.STRING },
+          explicationSimple: { type: Type.STRING },
+          exempleAssocie: { type: Type.STRING },
+        },
+        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
+      },
+    },
+    modelArgsAxe2: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          titreCourt: { type: Type.STRING },
+          argumentClair: { type: Type.STRING },
+          explicationSimple: { type: Type.STRING },
+          exempleAssocie: { type: Type.STRING },
+        },
+        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
+      },
+    },
+  },
+  required: [
+    'themeName',
+    'oeuvreProbable',
+    'these1',
+    'these1Explication',
+    'these2',
+    'these2Explication',
+    'questionCentrale',
+    'syntheseDialectique',
+    'ouvertureDialectique',
+    'hasDualOptions',
+    'optionAName',
+    'optionBName',
+    'theseSimpleAvis',
+    'arg1Simple',
+    'arg1SimpleExplication',
+    'arg2Simple',
+    'arg2SimpleExplication',
+    'questionSimple',
+    'conclusionFerme',
+    'exemplesAxe1',
+    'exemplesAxe2',
+    'modelArgsAxe1',
+    'modelArgsAxe2',
+  ],
+};
+
+app.post('/api/analyze-atelier-subject', async (req, res) => {
+  const rawSujet = typeof req.body?.sujet === 'string' ? req.body.sujet.trim() : '';
+  const rawTitre = typeof req.body?.titre === 'string' ? req.body.titre.trim().slice(0, 300) : '';
+  const rawOeuvre = typeof req.body?.oeuvre === 'string' ? req.body.oeuvre.trim().slice(0, 120) : '';
+
+  if (rawSujet.length < 10) {
+    return res.status(400).json({
+      success: false,
+      error: 'Veuillez saisir un sujet complet (au moins 10 caractères) pour lancer l’analyse.',
+    });
+  }
+
+  const boundedSujet = rawSujet.slice(0, 4000);
+  const userPrompt = `Analyse ce sujet d'examen régional de 1ère Bac et génère le JSON complet avec toutes les clés demandées (themeName, oeuvreProbable parmi "La Boîte à Merveilles" | "Antigone" | "Le Dernier Jour d’un Condamné" | "Sujet de Société Général", these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt, exemplesAxe1 [2 objets], exemplesAxe2 [2 objets], modelArgsAxe1 [2 objets], modelArgsAxe2 [2 objets]).
+
+${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${rawOeuvre ? `Œuvre indiquée : ${rawOeuvre}\n` : ''}Sujet complet :
+"""${boundedSujet}"""`;
+
+  const errors: string[] = [];
+
+  // 1. Essai avec OpenAI si configuré
+  const openAIClient = getOpenAIClient();
+  if (openAIClient) {
+    try {
+      const openaiModel = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+      const completion = await openAIClient.chat.completions.create({
+        model: openaiModel,
+        response_format: { type: 'json_object' },
+        temperature: 0.25,
+        messages: [
+          { role: 'system', content: ATELIER_ANALYSIS_SYSTEM_INSTRUCTION },
+          { role: 'user', content: userPrompt },
+        ],
+      });
+      const content = completion.choices[0]?.message?.content || '';
+      const parsed = JSON.parse(content);
+      const sanitized = sanitizeAtelierAnalysisPayload(parsed);
+      if (sanitized) {
+        return res.json({ success: true, analysis: sanitized });
+      }
+      errors.push('Réponse structurée OpenAI incomplète.');
+    } catch (err: any) {
+      console.error('[Atelier Analyse OpenAI Erreur]', err?.message || err);
+      errors.push(err?.message || 'Erreur OpenAI');
+    }
+  }
+
+  // 2. Essai avec Gemini (gemini-4-hydrogen) si configuré
+  if (gemini) {
+    try {
+      const response = await gemini.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: userPrompt,
+        config: {
+          systemInstruction: ATELIER_ANALYSIS_SYSTEM_INSTRUCTION,
+          responseMimeType: 'application/json',
+          responseSchema: ATELIER_GEMINI_SCHEMA,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      const rawText = (response.text ?? '').trim();
+      const parsed = JSON.parse(rawText);
+      const sanitized = sanitizeAtelierAnalysisPayload(parsed);
+      if (sanitized) {
+        return res.json({ success: true, analysis: sanitized });
+      }
+      errors.push('Réponse structurée Gemini incomplète.');
+    } catch (err: any) {
+      console.error('[Atelier Analyse Gemini Erreur]', err?.message || err);
+      errors.push(err?.message || 'Erreur Gemini');
+    }
+  }
+
+  if (!openAIClient && !gemini) {
+    return res.status(503).json({
+      success: false,
+      error: 'Aucun moteur d’analyse distant n’est configuré sur le serveur (clé OpenAI ou Gemini manquante).',
+    });
+  }
+
+  return res.status(502).json({
+    success: false,
+    error: `L’analyse intelligente du sujet n’a pas pu aboutir (${errors[0] || 'erreur temporaire'}). Veuillez réessayer.`,
+  });
+});
+
+app.post('/api/chat', async (req, res) => {
+  if (!hasValidCsrfOriginOrHeader(req)) {
+    return res.status(403).json({ error: 'Origine de requête non autorisée.' });
+  }
+
+  const { prompt, nom, filiere, sujet, texte, password } = req.body || {};
+  const hasValidSession = verifySessionToken(extractSessionToken(req));
+  const rawClientPassword = req.headers['x-access-password'] || password;
+  const clientPassword = typeof rawClientPassword === 'string' ? rawClientPassword.trim() : '';
+  const hasValidPassword = clientPassword ? verifyCurrentPassword(clientPassword) : false;
+
+  if (!hasValidSession && !hasValidPassword) {
+    clearSessionCookie(req, res);
+    return res.status(401).json({
+      error: "Le mot de passe d'accès a été modifié par la direction. Veuillez saisir le nouveau mot de passe.",
+      code: 'PASSWORD_CHANGED',
+    });
   }
 
   const systemPrompt = buildSystemPrompt(nom, filiere);
