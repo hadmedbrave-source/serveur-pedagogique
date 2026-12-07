@@ -1456,35 +1456,14 @@ export default function App() {
     return inkColor.toLowerCase() !== '#0f172a' && inkColor.toLowerCase() !== '#000000' && inkColor.toLowerCase() !== 'black';
   }, [inkColor]);
 
-  // Authentification Enseignant & Candidat (mémorisée en continu dans le navigateur de l'élève)
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
-    try {
-      const auth = localStorage.getItem('akhawayn_auth');
-      const pwd = localStorage.getItem('akhawayn_pwd');
-      const sessAuth = sessionStorage.getItem('akhawayn_auth');
-      // Si l'élève est déjà authentifié ou possède un mot de passe stocké dans le navigateur
-      if (auth === 'true' || sessAuth === 'true' || (typeof pwd === 'string' && pwd.trim().length >= 4)) {
-        return true;
-      }
-    } catch {
-      return false;
-    }
-    return false;
-  });
-  const [sessionPassword, setSessionPassword] = useState(() => {
-    try {
-      return localStorage.getItem('akhawayn_pwd') || 'AKHAWAYN2026';
-    } catch {
-      return 'AKHAWAYN2026';
-    }
-  });
-  const [passwordInput, setPasswordInput] = useState(() => {
-    try {
-      return localStorage.getItem('akhawayn_pwd') || '';
-    } catch {
-      return '';
-    }
-  });
+  // Authentification Enseignant & Candidat (vérifiée en temps réel par le serveur)
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
+  const isUnlockedRef = useRef<boolean>(false);
+  const [authToken, setAuthToken] = useState<string>('');
+  const authTokenRef = useRef<string>('');
+  const passwordVersionRef = useRef<string>('');
+  const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState('');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -1711,33 +1690,123 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    // Déverrouillage automatique et immédiat si l'élève a son mot de passe mémorisé dans son navigateur
+  const purgeLegacyBrowserAuth = () => {
+    let hadLegacy = false;
     try {
-      const auth = localStorage.getItem('akhawayn_auth');
-      const pwd = localStorage.getItem('akhawayn_pwd');
-      if (auth === 'true' || (pwd && pwd.trim().length >= 4)) {
-        setIsUnlocked(true);
-        sessionStorage.setItem('akhawayn_auth', 'true');
+      if (
+        localStorage.getItem('akhawayn_auth') ||
+        localStorage.getItem('akhawayn_pwd') ||
+        sessionStorage.getItem('akhawayn_auth')
+      ) {
+        hadLegacy = true;
       }
-    } catch (e) {
-      console.warn('Erreur accès localStorage:', e);
+      localStorage.removeItem('akhawayn_auth');
+      localStorage.removeItem('akhawayn_pwd');
+      sessionStorage.removeItem('akhawayn_auth');
+    } catch {
+      // Ignorer si le stockage local est restreint
     }
+    return hadLegacy;
+  };
 
+  const forceLockSession = (noticeMessage?: string) => {
+    purgeLegacyBrowserAuth();
+    authTokenRef.current = '';
+    passwordVersionRef.current = '';
+    isUnlockedRef.current = false;
+    setAuthToken('');
+    setIsUnlocked(false);
+    setPasswordInput('');
+    setAuthError('');
+    if (noticeMessage) {
+      setAuthNotice(noticeMessage);
+    }
+  };
+
+  const buildAuthHeaders = (): Record<string, string> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    const token = authTokenRef.current || authToken;
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
+  };
+
+  useEffect(() => {
+    // Nettoyer définitivement les anciennes clés locales non vérifiées
+    const hadLegacyAuth = purgeLegacyBrowserAuth();
+
+    const verifyInitialSession = async () => {
+      try {
+        const res = await fetch('/api/auth-status', {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.sessionValid === true) {
+            isUnlockedRef.current = true;
+            if (typeof data.passwordVersion === 'string') {
+              passwordVersionRef.current = data.passwordVersion;
+            }
+            setIsUnlocked(true);
+          } else {
+            isUnlockedRef.current = false;
+            setIsUnlocked(false);
+            if (hadLegacyAuth) {
+              setAuthNotice(
+                "Le mot de passe d'accès a été mis à jour par la direction. Veuillez saisir le nouveau mot de passe pour continuer."
+              );
+            }
+          }
+        }
+      } catch {
+        isUnlockedRef.current = false;
+        setIsUnlocked(false);
+      } finally {
+        setIsAuthChecking(false);
+      }
+    };
+
+    verifyInitialSession();
     fetchArchives();
 
-    // Suivi instantané du nombre d'utilisateurs actifs via heartbeat régulier
+    // Suivi en temps réel des utilisateurs actifs + révocation instantanée si le mot de passe change
     const pingHeartbeat = async () => {
       try {
         const res = await fetch('/api/heartbeat', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ clientId: getClientId() }),
+          credentials: 'include',
+          cache: 'no-store',
+          headers: buildAuthHeaders(),
+          body: JSON.stringify({
+            clientId: getClientId(),
+            passwordVersion: passwordVersionRef.current || undefined,
+          }),
         });
         if (res.ok) {
           const data = await res.json();
           if (data && typeof data.count === 'number') {
             setActiveUsersCount(data.count);
+          }
+          if (isUnlockedRef.current && data && data.sessionValid === false) {
+            forceLockSession(
+              "Le mot de passe d'accès a été modifié par la direction. Veuillez saisir le nouveau mot de passe pour continuer."
+            );
+          } else if (
+            isUnlockedRef.current &&
+            data &&
+            typeof data.passwordVersion === 'string' &&
+            passwordVersionRef.current &&
+            data.passwordVersion !== passwordVersionRef.current
+          ) {
+            forceLockSession(
+              "Le mot de passe d'accès a été modifié par la direction. Veuillez saisir le nouveau mot de passe pour continuer."
+            );
           }
         }
       } catch {
@@ -1745,8 +1814,14 @@ export default function App() {
       }
     };
 
-    pingHeartbeat();
-    const heartbeatTimer = setInterval(pingHeartbeat, 6000);
+    const heartbeatTimer = setInterval(pingHeartbeat, 5000);
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        pingHeartbeat();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     // Bloquer le clic droit sur toute la page
     const handleContextMenu = (e: MouseEvent) => {
@@ -1755,6 +1830,8 @@ export default function App() {
     document.addEventListener('contextmenu', handleContextMenu);
     return () => {
       clearInterval(heartbeatTimer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       document.removeEventListener('contextmenu', handleContextMenu);
     };
   }, []);
@@ -1798,31 +1875,32 @@ export default function App() {
     try {
       const res = await fetch('/api/verify-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({ password: passwordInput.trim() }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setSessionPassword(passwordInput.trim());
+        purgeLegacyBrowserAuth();
+        if (typeof data.token === 'string') {
+          authTokenRef.current = data.token;
+          setAuthToken(data.token);
+        }
+        if (typeof data.passwordVersion === 'string') {
+          passwordVersionRef.current = data.passwordVersion;
+        }
+        isUnlockedRef.current = true;
         setIsUnlocked(true);
-        localStorage.setItem('akhawayn_auth', 'true');
-        localStorage.setItem('akhawayn_pwd', passwordInput.trim());
-        sessionStorage.setItem('akhawayn_auth', 'true');
         setPasswordInput('');
       } else {
         setAuthError(data.message || 'Mot de passe incorrect.');
       }
-    } catch (err) {
-      if (passwordInput.trim() === 'AKHAWAYN2026') {
-        setSessionPassword(passwordInput.trim());
-        setIsUnlocked(true);
-        localStorage.setItem('akhawayn_auth', 'true');
-        localStorage.setItem('akhawayn_pwd', passwordInput.trim());
-        sessionStorage.setItem('akhawayn_auth', 'true');
-        setPasswordInput('');
-      } else {
-        setAuthError('Mot de passe incorrect.');
-      }
+    } catch {
+      setAuthError('Impossible de vérifier le mot de passe auprès du serveur. Veuillez réessayer.');
     } finally {
       setIsVerifying(false);
     }
@@ -1839,17 +1917,27 @@ export default function App() {
     try {
       const res = await fetch('/api/verify-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({ password: candidatePasswordInput.trim() }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setSessionPassword(candidatePasswordInput.trim());
+        purgeLegacyBrowserAuth();
+        if (typeof data.token === 'string') {
+          authTokenRef.current = data.token;
+          setAuthToken(data.token);
+        }
+        if (typeof data.passwordVersion === 'string') {
+          passwordVersionRef.current = data.passwordVersion;
+        }
+        isUnlockedRef.current = true;
         setIsUnlocked(true);
-        localStorage.setItem('akhawayn_auth', 'true');
-        localStorage.setItem('akhawayn_pwd', candidatePasswordInput.trim());
-        sessionStorage.setItem('akhawayn_auth', 'true');
-        setCandidateFeedback({ type: 'success', message: 'Mot de passe actuel validé avec succès ! Session candidat active et mémorisée dans votre navigateur.' });
+        setCandidateFeedback({ type: 'success', message: 'Mot de passe actuel validé avec succès ! Session candidat active.' });
         setTimeout(() => {
           setShowCandidateModal(false);
           setCandidatePasswordInput('');
@@ -1859,21 +1947,7 @@ export default function App() {
         setCandidateFeedback({ type: 'error', message: data.message || 'Mot de passe actuel incorrect.' });
       }
     } catch {
-      if (candidatePasswordInput.trim() === 'AKHAWAYN2026') {
-        setSessionPassword(candidatePasswordInput.trim());
-        setIsUnlocked(true);
-        localStorage.setItem('akhawayn_auth', 'true');
-        localStorage.setItem('akhawayn_pwd', candidatePasswordInput.trim());
-        sessionStorage.setItem('akhawayn_auth', 'true');
-        setCandidateFeedback({ type: 'success', message: 'Mot de passe actuel validé avec succès ! Session candidat active et mémorisée dans votre navigateur.' });
-        setTimeout(() => {
-          setShowCandidateModal(false);
-          setCandidatePasswordInput('');
-          setCandidateFeedback(null);
-        }, 1300);
-      } else {
-        setCandidateFeedback({ type: 'error', message: 'Mot de passe actuel incorrect.' });
-      }
+      setCandidateFeedback({ type: 'error', message: 'Erreur de connexion au serveur.' });
     } finally {
       setIsCheckingCandidate(false);
     }
@@ -1893,14 +1967,18 @@ export default function App() {
     try {
       const res = await fetch('/api/verify-master-key', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({ masterKey: clean }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setPasswordChangeStep('PASSWORDS');
         setChangeFeedback({ type: 'success', message: 'Identité direction validée avec succès ! Vous pouvez maintenant mettre à jour le mot de passe.' });
-        fetch('/api/active-users')
+        fetch('/api/active-users', { cache: 'no-store' })
           .then(r => r.json())
           .then(d => { if (d && typeof d.count === 'number') setActiveUsersCount(d.count); })
           .catch(() => {});
@@ -1937,7 +2015,11 @@ export default function App() {
     try {
       const res = await fetch('/api/change-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({
           masterKey: masterKeyInput.trim(),
           oldPassword: oldPasswordInput.trim(),
@@ -1948,21 +2030,17 @@ export default function App() {
       if (res.ok && data.success) {
         setChangeFeedback({
           type: 'success',
-          message: 'Mot de passe mis à jour avec succès ! La page a été verrouillée automatiquement.',
+          message: 'Mot de passe mis à jour ! Toutes les sessions élèves ont été immédiatement verrouillées.',
         });
-        setSessionPassword(newPasswordInput.trim());
         setOldPasswordInput('');
         setNewPasswordInput('');
         setConfirmPasswordInput('');
         setMasterKeyInput('');
 
-        // Verrouillage automatique de la session
-        localStorage.removeItem('akhawayn_auth');
-        sessionStorage.removeItem('akhawayn_auth');
-        setIsUnlocked(false);
-        setPasswordInput('');
-        setAuthError('');
-        setAuthNotice('Session verrouillée suite au changement de mot de passe. Le candidat doit introduire le nouveau mot de passe fourni par la direction.');
+        // Verrouillage automatique immédiat de cette session et de toutes les sessions actives
+        forceLockSession(
+          'Session verrouillée suite au changement de mot de passe. Tous les élèves doivent désormais introduire le nouveau mot de passe fourni par la direction.'
+        );
 
         setTimeout(() => {
           setShowChangeModal(false);
@@ -4473,46 +4551,28 @@ export default function App() {
 
     setIsProcessing(true);
     setIsSubjectValidated(true);
-    const pwd = sessionPassword || localStorage.getItem('akhawayn_pwd') || 'AKHAWAYN2026';
     try {
-      localStorage.setItem('akhawayn_auth', 'true');
-      localStorage.setItem('akhawayn_pwd', pwd);
-      sessionStorage.setItem('akhawayn_auth', 'true');
-    } catch {}
-    try {
-      let res = await fetch('/api/chat', {
+      const res = await fetch('/api/chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-access-password': pwd,
-        },
+        credentials: 'include',
+        headers: buildAuthHeaders(),
         body: JSON.stringify({
           prompt: `NOM: ${studentName || 'CANDIDAT'}\nFILIERE: ${filiere}\nSUJET: ${sujet}\nTEXTE: ${texte}`,
           nom: studentName || 'CANDIDAT',
           filiere,
           sujet,
           texte,
-          password: pwd,
         }),
       });
 
       if (res.status === 401) {
-        // Retry with default official password
-        res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-access-password': 'AKHAWAYN2026',
-          },
-          body: JSON.stringify({
-            prompt: `NOM: ${studentName || 'CANDIDAT'}\nFILIERE: ${filiere}\nSUJET: ${sujet}\nTEXTE: ${texte}`,
-            nom: studentName || 'CANDIDAT',
-            filiere,
-            sujet,
-            texte,
-            password: 'AKHAWAYN2026',
-          }),
-        });
+        const errData = await res.json().catch(() => ({}));
+        forceLockSession(
+          errData?.error ||
+            "Le mot de passe d'accès a été modifié par la direction. Veuillez saisir le nouveau mot de passe pour continuer."
+        );
+        setIsProcessing(false);
+        return;
       }
 
       const data = await res.json();
@@ -5010,15 +5070,10 @@ export default function App() {
 
     try {
       localStorage.setItem('akhawayn_student_archives', JSON.stringify(updatedArchives));
-      // Maintien absolu de la session déverrouillée dans le navigateur
-      localStorage.setItem('akhawayn_auth', 'true');
-      localStorage.setItem('akhawayn_pwd', sessionPassword || 'AKHAWAYN2026');
-      sessionStorage.setItem('akhawayn_auth', 'true');
     } catch (err) {
       console.warn('Erreur écriture localStorage archives:', err);
     }
 
-    setIsUnlocked(true);
     setArchives(updatedArchives);
 
     const workNames: Record<string, string> = {
@@ -5308,6 +5363,20 @@ export default function App() {
     </div>
   );
 
+  if (isAuthChecking) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-slate-200 font-sans">
+        <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl text-center">
+          <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto mb-4">
+            <Lock className="w-6 h-6 text-amber-400 animate-pulse" />
+          </div>
+          <p className="text-sm font-semibold text-white">Vérification de la session en cours...</p>
+          <p className="text-xs text-slate-400 mt-1">Centre Al Akhawayn</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!isUnlocked) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-6 text-slate-100 font-sans selection:bg-amber-500 selection:text-slate-950">
@@ -5422,20 +5491,20 @@ export default function App() {
             <span>Accès réservé à la direction</span>
           </button>
 
-          {/* Bouton Mot de passe Candidat (Mémorisé dans le navigateur) */}
+          {/* Bouton Session Candidat */}
           <button
             type="button"
             onClick={() => {
-              setCandidatePasswordInput(localStorage.getItem('akhawayn_pwd') || sessionPassword || 'AKHAWAYN2026');
+              setCandidatePasswordInput('');
               setCandidateFeedback(null);
               setShowCandidateModal(true);
             }}
             className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 text-xs font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-300 shadow-2xs transition cursor-pointer"
-            title="Consulter le mot de passe mémorisé dans votre navigateur"
+            title="Gérer ou verrouiller la session candidat"
           >
             <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
             <User className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <span>Mot de passe mémorisé</span>
+            <span>Session active</span>
           </button>
         </div>
 
@@ -7652,11 +7721,13 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    localStorage.removeItem('akhawayn_auth');
-                    localStorage.removeItem('akhawayn_pwd');
-                    sessionStorage.removeItem('akhawayn_auth');
-                    setIsUnlocked(false);
+                    fetch('/api/logout', {
+                      method: 'POST',
+                      credentials: 'include',
+                      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    }).catch(() => {});
                     setShowCandidateModal(false);
+                    forceLockSession('Session verrouillée. Veuillez saisir le mot de passe actuel pour continuer.');
                   }}
                   className="text-xs font-bold text-rose-600 hover:text-rose-800 cursor-pointer flex items-center gap-1"
                 >
@@ -7681,7 +7752,7 @@ export default function App() {
                     disabled={isCheckingCandidate}
                     className="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer disabled:opacity-50 flex items-center gap-2 shadow-sm"
                   >
-                    {isCheckingCandidate ? 'Mémorisation...' : 'Valider & Mémoriser'}
+                    {isCheckingCandidate ? 'Vérification...' : 'Valider le mot de passe'}
                   </button>
                 </div>
               </div>
