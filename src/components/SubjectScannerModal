@@ -1,4 +1,3 @@
-
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
@@ -400,8 +399,8 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
         {/* En-tête */}
         <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#0b1528] via-slate-900 to-[#1e293b] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0">
-              <ScanLine className="w-5 h-5 text-amber-400" />
+            <div className="w-9 h-9 rounded-xl bg-teal-500/20 border border-teal-400/40 flex items-center justify-center shrink-0">
+              <ScanLine className="w-5 h-5 text-teal-300" />
             </div>
             <div className="min-w-0">
               <h3 className="font-outfit font-bold text-sm sm:text-base leading-tight truncate">
@@ -445,12 +444,12 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
           {!sourceImageUrl ? (
             /* ÉTAPE 1 : PRENDRE UNE PHOTO OU IMPORTER */
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 leading-relaxed">
-                <p className="font-bold text-amber-900 mb-1 flex items-center gap-1.5">
-                  <Crop className="w-4 h-4 text-amber-700 shrink-0" />
+              <div className="p-4 rounded-xl bg-teal-50 border border-teal-200 text-xs text-teal-950 leading-relaxed">
+                <p className="font-bold text-teal-900 mb-1 flex items-center gap-1.5">
+                  <Crop className="w-4 h-4 text-teal-700 shrink-0" />
                   <span>Comment ça marche (2 étapes rapides) :</span>
                 </p>
-                <ol className="list-decimal list-inside space-y-1 text-amber-900/90">
+                <ol className="list-decimal list-inside space-y-1 text-teal-900/90">
                   <li>Prenez la feuille d&apos;examen en photo ou choisissez une image de votre galerie.</li>
                   <li>Déplacez les <strong>bornes de rognage</strong> pour encadrer uniquement le sujet, puis lancez le scan : le texte s&apos;insère automatiquement.</li>
                 </ol>
@@ -460,9 +459,9 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
                 <button
                   type="button"
                   onClick={() => cameraInputRef.current?.click()}
-                  className="group p-6 rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50/50 hover:bg-amber-50 hover:border-amber-500 transition flex flex-col items-center justify-center text-center gap-3 cursor-pointer shadow-2xs active:scale-[0.99]"
+                  className="group p-6 rounded-2xl border-2 border-dashed border-teal-400 bg-teal-50/50 hover:bg-teal-50 hover:border-teal-600 transition flex flex-col items-center justify-center text-center gap-3 cursor-pointer shadow-2xs active:scale-[0.99]"
                 >
-                  <div className="w-14 h-14 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-md group-hover:scale-105 transition">
+                  <div className="w-14 h-14 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition">
                     <Camera className="w-7 h-7" />
                   </div>
                   <div>
@@ -716,11 +715,11 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
               type="button"
               disabled={isScanning || isPreparingImage || !orientedImageUrl}
               onClick={handleExtractFromCrop}
-              className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50 active:scale-[0.99]"
+              className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-500 hover:to-cyan-500 text-white shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50 active:scale-[0.99]"
             >
               {isScanning ? (
                 <>
-                  <span className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+                  <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                   <span>Extraction en cours...</span>
                 </>
               ) : (
