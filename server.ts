@@ -1786,6 +1786,171 @@ ${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${rawOeuvre ? `Œuvre indiqu
   });
 });
 
+// =========================================================================
+// SCANNER DE SUJET PAPIER (EXTRACTION FIDÈLE DU TEXTE APRÈS ROGNAGE)
+// =========================================================================
+const ALLOWED_SCAN_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const MAX_SCAN_IMAGE_BYTES = 6 * 1024 * 1024; // 6 Mo max après rognage
+
+const SCAN_SUBJECT_SYSTEM_INSTRUCTION = `Tu es un lecteur optique ultra-précis spécialisé dans les sujets d'examen de français (1ère Année Baccalauréat Maroc : La Boîte à Merveilles, Antigone, Le Dernier Jour d'un Condamné, sujets de société).
+Ta mission unique : transcrire FIDÈLEMENT et INTÉGRALEMENT le texte du sujet de production écrite visible dans l'image rognée.
+
+RÈGLES STRICTES :
+1. Retourne UNIQUEMENT le texte brut du sujet en français, sans aucun commentaire, sans préface ("Voici le texte :"), sans guillemets englobants et sans balises Markdown.
+2. Recompose proprement les phrases coupées en fin de ligne (supprime les tirets de césure en bout de ligne et les retours à la ligne inutiles au milieu d'une phrase), tout en conservant les sauts de paragraphe réels entre le contexte, la question et la consigne.
+3. Si de petits résidus d'en-tête administratif (date, numéro de page, barème "10 pts", "Production écrite :") apparaissent sur les bords, ignore-les et garde uniquement l'énoncé du sujet.
+4. Respecte exactement les noms propres, titres d'œuvres, guillemets et ponctuations présents sur la feuille.
+5. Si l'image est illisible ou ne contient aucun texte exploitable, retourne une chaîne vide.`;
+
+function cleanScannedSubjectText(raw: string): string {
+  return String(raw || '')
+    .replace(/^```(?:text|txt|markdown)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .replace(/^(?:voici\s+le\s+(?:texte|sujet)\s*:?\s*)/i, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+app.post('/api/scan-subject', async (req, res) => {
+  if (!hasValidCsrfOriginOrHeader(req)) {
+    return res.status(403).json({ success: false, error: 'Origine de requête non autorisée.' });
+  }
+
+  const hasValidSession = verifySessionToken(extractSessionToken(req));
+  if (!hasValidSession) {
+    clearSessionCookie(req, res);
+    return res.status(401).json({
+      success: false,
+      error: "Le mot de passe d'accès a été modifié par la direction. Veuillez saisir le nouveau mot de passe.",
+      code: 'PASSWORD_CHANGED',
+    });
+  }
+
+  const rawData = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+  const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : 'image/jpeg';
+
+  let mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  let base64Payload = rawData;
+
+  const dataUrlMatch = rawData.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (dataUrlMatch) {
+    mimeType = dataUrlMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataUrlMatch[1].toLowerCase();
+    base64Payload = dataUrlMatch[2].replace(/\s+/g, '');
+  } else {
+    base64Payload = rawData.replace(/\s+/g, '');
+  }
+
+  if (!ALLOWED_SCAN_MIME_TYPES.has(mimeType)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Format d’image non pris en charge. Utilisez une image JPG, PNG ou WebP.',
+    });
+  }
+
+  if (!base64Payload || !/^[A-Za-z0-9+/=]+$/.test(base64Payload)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Image invalide ou vide. Veuillez reprendre la photo.',
+    });
+  }
+
+  const estimatedBytes = Math.floor((base64Payload.length * 3) / 4);
+  if (estimatedBytes > MAX_SCAN_IMAGE_BYTES) {
+    return res.status(413).json({
+      success: false,
+      error: 'L’image est trop lourde. Veuillez rogner la zone du sujet puis réessayer.',
+    });
+  }
+
+  const errors: string[] = [];
+
+  // 1. Essai avec OpenAI Vision si configuré
+  const openAIClient = getOpenAIClient();
+  if (openAIClient) {
+    try {
+      const visionModel = process.env.OPENAI_VISION_MODEL || process.env.OPENAI_MODEL || 'gpt-4o-mini';
+      const completion = await openAIClient.chat.completions.create({
+        model: visionModel,
+        temperature: 0.1,
+        messages: [
+          { role: 'system', content: SCAN_SUBJECT_SYSTEM_INSTRUCTION },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Transcris exactement le texte du sujet visible sur cette image rognée.',
+              },
+              {
+                type: 'image_url',
+                image_url: {
+                  url: `data:${mimeType};base64,${base64Payload}`,
+                  detail: 'high',
+                },
+              },
+            ],
+          },
+        ],
+      });
+      const extracted = cleanScannedSubjectText(completion.choices[0]?.message?.content || '');
+      if (extracted.length >= 5) {
+        return res.json({ success: true, text: extracted });
+      }
+      errors.push('Aucun texte lisible détecté dans la zone rognée.');
+    } catch (err: any) {
+      console.error('[Scan Sujet OpenAI Erreur]', err?.message || err);
+      errors.push(err?.message || 'Erreur lecture image');
+    }
+  }
+
+  // 2. Essai avec Gemini (gemini-4-hydrogen) si configuré
+  if (gemini) {
+    try {
+      const response = await gemini.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: base64Payload,
+              },
+            },
+            {
+              text: 'Transcris exactement le texte du sujet visible sur cette image rognée.',
+            },
+          ],
+        },
+        config: {
+          systemInstruction: SCAN_SUBJECT_SYSTEM_INSTRUCTION,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      const extracted = cleanScannedSubjectText(response.text ?? '');
+      if (extracted.length >= 5) {
+        return res.json({ success: true, text: extracted });
+      }
+      errors.push('Aucun texte lisible détecté dans la zone rognée.');
+    } catch (err: any) {
+      console.error('[Scan Sujet Gemini Erreur]', err?.message || err);
+      errors.push(err?.message || 'Erreur lecture image');
+    }
+  }
+
+  if (!openAIClient && !gemini) {
+    return res.status(503).json({
+      success: false,
+      error: 'Le service de lecture optique n’est pas encore configuré sur le serveur.',
+    });
+  }
+
+  return res.status(422).json({
+    success: false,
+    error: errors[0] || 'Impossible de lire le texte sur cette photo. Essayez de recadrer plus près du texte avec un bon éclairage.',
+  });
+});
+
 app.post('/api/chat', async (req, res) => {
   if (!hasValidCsrfOriginOrHeader(req)) {
     return res.status(403).json({ error: 'Origine de requête non autorisée.' });
