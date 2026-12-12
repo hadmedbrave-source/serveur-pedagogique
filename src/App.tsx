@@ -37,6 +37,7 @@ import {
   Pencil,
   Wrench,
   Hammer,
+  Camera,
 } from 'lucide-react';
 import {
   AtelierProduction,
@@ -44,6 +45,7 @@ import {
   atelierAiAnalysisCache,
   buildAtelierAnalysisCacheKey,
 } from './components/AtelierProduction';
+import { SubjectScannerModal } from './components/SubjectScannerModal';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { auth } from './firebase/config';
 import {
@@ -1069,6 +1071,11 @@ export default function App() {
   const [teacherConseils, setTeacherConseils] = useState('');
   const [teacherFormError, setTeacherFormError] = useState('');
   const [teacherFormSuccess, setTeacherFormSuccess] = useState(false);
+
+  // Scanner papier (caméra / galerie + rognage avec bornes ajustables) pour élève et enseignant
+  const [scannerTarget, setScannerTarget] = useState<'student' | 'teacher' | null>(null);
+  const [studentScanNotice, setStudentScanNotice] = useState<string | null>(null);
+  const [teacherScanNotice, setTeacherScanNotice] = useState<string | null>(null);
 
   const handleOpenTeacherModal = () => {
     if (isTeacherAuthenticated) {
@@ -5917,11 +5924,20 @@ export default function App() {
 
         {/* Consigne du Sujet & Barème Officiel en pilules */}
         <div className="bg-slate-50/80 border border-slate-200 p-5 rounded-xl mb-6 shadow-xs">
-          <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="font-outfit text-sm font-bold text-slate-900 uppercase flex items-center gap-2">
               <span className="w-1.5 h-4 bg-[#c5221f] rounded-full inline-block"></span> Consigne du Sujet
             </h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setScannerTarget('student')}
+                className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white border border-teal-700/40 transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+                title="Prendre une photo d'un sujet papier, ajuster le rognage et l'insérer automatiquement"
+              >
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+                <span>Scanner un sujet</span>
+              </button>
               {isSubjectValidated && (
                 <button
                   type="button"
@@ -5943,6 +5959,22 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {studentScanNotice && (
+            <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2 animate-fade-in">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{studentScanNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStudentScanNotice(null)}
+                className="text-emerald-700 hover:text-emerald-950 p-0.5 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {isSubjectValidated ? (
             <div className="p-4 sm:p-5 bg-white border-2 border-slate-900 rounded-xl shadow-xs transition-all animate-fade-in">
@@ -6012,11 +6044,20 @@ export default function App() {
                 placeholder="Saisissez ou collez ici la consigne du sujet de réflexion..."
                 className="w-full p-3.5 bg-white border border-slate-300 rounded-lg text-sm leading-relaxed text-slate-800 focus:border-[#0b1528] focus:ring-4 focus:ring-slate-900/5 outline-none transition resize-y"
               />
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setScannerTarget('student')}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white border border-teal-700/40 transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+                >
+                  <Camera className="w-3.5 h-3.5 text-teal-100" />
+                  <span>Scanner depuis une feuille</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     if (sujet.trim()) {
+                      setStudentScanNotice(null);
                       setIsSubjectValidated(true);
                     }
                   }}
@@ -7615,15 +7656,41 @@ export default function App() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                  Consigne Intégrale du Sujet <span className="text-red-500">*</span>
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Consigne Intégrale du Sujet <span className="text-red-500">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setScannerTarget('teacher')}
+                    className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white border border-teal-700/40 transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+                    title="Scanner un sujet papier avec rognage et insertion automatique"
+                  >
+                    <Camera className="w-3.5 h-3.5 shrink-0" />
+                    <span>Scanner un sujet papier</span>
+                  </button>
+                </div>
+                {teacherScanNotice && (
+                  <div className="mb-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>{teacherScanNotice}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTeacherScanNotice(null)}
+                      className="text-emerald-700 hover:text-emerald-950 p-0.5 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
                 <textarea
                   required
                   rows={4}
                   value={teacherConsigne}
                   onChange={(e) => setTeacherConsigne(e.target.value)}
-                  placeholder="Saisissez ici le texte officiel de la consigne..."
+                  placeholder="Saisissez ici le texte officiel de la consigne ou utilisez « Scanner un sujet papier »..."
                   className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm text-slate-900 focus:bg-white focus:border-slate-900 outline-none transition resize-y font-mono text-[12px]"
                 />
               </div>
@@ -7792,6 +7859,34 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* MODAL SCANNER PAPIER (CAMÉRA / GALERIE + ROGNAGE AVEC BORNES AJUSTABLES) */}
+      <SubjectScannerModal
+        isOpen={scannerTarget !== null}
+        targetLabel={
+          scannerTarget === 'teacher'
+            ? 'Consigne Intégrale du Sujet (Enseignant)'
+            : 'Consigne du Sujet'
+        }
+        getAuthHeaders={buildAuthHeaders}
+        onClose={() => setScannerTarget(null)}
+        onSessionExpired={(msg) => forceLockSession(msg)}
+        onTextExtracted={(extractedText) => {
+          if (scannerTarget === 'teacher') {
+            setTeacherConsigne(extractedText);
+            setTeacherScanNotice('Consigne scannée et insérée automatiquement depuis votre photo !');
+            setTimeout(() => setTeacherScanNotice(null), 6000);
+          } else {
+            setSujet(extractedText);
+            setActiveSubjectItem(null);
+            setIsSubjectValidated(false);
+            setStudentScanNotice(
+              'Sujet scanné et inséré automatiquement ! Vérifiez le texte si besoin puis cliquez sur « Valider le sujet ».'
+            );
+            setTimeout(() => setStudentScanNotice(null), 8000);
+          }
+        }}
+      />
       </div>
 
       {/* ========================================================================= */}
