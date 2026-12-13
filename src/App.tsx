@@ -6044,15 +6044,7 @@ export default function App() {
                 placeholder="Saisissez ou collez ici la consigne du sujet de réflexion..."
                 className="w-full p-3.5 bg-white border border-slate-300 rounded-lg text-sm leading-relaxed text-slate-800 focus:border-[#0b1528] focus:ring-4 focus:ring-slate-900/5 outline-none transition resize-y"
               />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setScannerTarget('student')}
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white border border-teal-700/40 transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
-                >
-                  <Camera className="w-3.5 h-3.5 text-teal-100" />
-                  <span>Scanner depuis une feuille</span>
-                </button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
