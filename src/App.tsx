@@ -1071,6 +1071,192 @@ export default function App() {
   const [teacherConseils, setTeacherConseils] = useState('');
   const [teacherFormError, setTeacherFormError] = useState('');
   const [teacherFormSuccess, setTeacherFormSuccess] = useState(false);
+  const [isDetectingTeacherTheme, setIsDetectingTeacherTheme] = useState(false);
+  const [teacherThemeAutoDetected, setTeacherThemeAutoDetected] = useState(false);
+  const [teacherThemeDetectError, setTeacherThemeDetectError] = useState<string | null>(null);
+  const teacherTitreRef = useRef<string>('');
+  const teacherTitreAutoFilledRef = useRef<boolean>(false);
+  const teacherOeuvreManualRef = useRef<boolean>(false);
+  const teacherPlanManualRef = useRef<boolean>(false);
+  const teacherDetectInFlightRef = useRef<{
+    consigne: string;
+    promise: Promise<{
+      themeName: string;
+      oeuvreProbable?: RegionalSubject['oeuvre'];
+      hasDualOptions?: boolean;
+    } | null>;
+  } | null>(null);
+
+  useEffect(() => {
+    teacherTitreRef.current = teacherTitre;
+  }, [teacherTitre]);
+
+  const formatDetectedThemeTitle = (raw: string): string => {
+    const cleaned = String(raw || '')
+      .replace(/^["«“\s]+|["»”\s]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) return '';
+    return (cleaned.charAt(0).toUpperCase() + cleaned.slice(1)).slice(0, 280);
+  };
+
+  const buildFallbackTitleFromConsigne = (consigne: string): string => {
+    const cleaned = String(consigne || '')
+      .replace(/^(?:sujet|consigne|production\s+écrite)\s*:?\s*/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) return 'Sujet de réflexion';
+    const firstSentence = cleaned.split(/[.!?]\s+/)[0] || cleaned;
+    const base = firstSentence.length > 78 ? `${firstSentence.slice(0, 75).replace(/\s+\S*$/, '')}…` : firstSentence;
+    return (base.charAt(0).toUpperCase() + base.slice(1)).slice(0, 120) || 'Sujet de réflexion';
+  };
+
+  const normalizeDetectedOeuvre = (raw?: string): RegionalSubject['oeuvre'] | undefined => {
+    if (!raw) return undefined;
+    const normalized = raw.trim().replace(/'/g, '’');
+    if (
+      normalized === 'La Boîte à Merveilles' ||
+      normalized === 'Antigone' ||
+      normalized === 'Le Dernier Jour d’un Condamné' ||
+      normalized === 'Sujet de Société Général'
+    ) {
+      return normalized;
+    }
+    return undefined;
+  };
+
+  const detectTeacherSubjectMetadata = async (
+    rawConsigne: string,
+    options: { forceFillTitre?: boolean; applyToForm?: boolean } = {}
+  ): Promise<{
+    themeName: string;
+    oeuvreProbable?: RegionalSubject['oeuvre'];
+    hasDualOptions?: boolean;
+  } | null> => {
+    const cleanConsigne = String(rawConsigne || '').trim();
+    if (cleanConsigne.length < 10) {
+      return null;
+    }
+
+    const { forceFillTitre = false, applyToForm = true } = options;
+
+    const applyDetectedResult = (result: {
+      themeName: string;
+      oeuvreProbable?: RegionalSubject['oeuvre'];
+      hasDualOptions?: boolean;
+    }) => {
+      if (!applyToForm) return;
+      const formattedTheme = formatDetectedThemeTitle(result.themeName);
+      if (formattedTheme && (forceFillTitre || !teacherTitreRef.current.trim() || teacherTitreAutoFilledRef.current)) {
+        setTeacherTitre(formattedTheme);
+        teacherTitreRef.current = formattedTheme;
+        teacherTitreAutoFilledRef.current = true;
+        setTeacherThemeAutoDetected(true);
+      }
+      if (result.oeuvreProbable && !teacherOeuvreManualRef.current) {
+        setTeacherOeuvre(result.oeuvreProbable);
+      }
+      if (typeof result.hasDualOptions === 'boolean' && !teacherPlanManualRef.current) {
+        setTeacherPlan(result.hasDualOptions ? 'Plan Dialectique' : 'Plan Simple');
+      }
+      setTeacherThemeDetectError(null);
+    };
+
+    const cacheKey = buildAtelierAnalysisCacheKey(cleanConsigne, '', '');
+    const cached = atelierAiAnalysisCache.get(cacheKey);
+    if (cached && cached.themeName) {
+      const fromCache = {
+        themeName: formatDetectedThemeTitle(cached.themeName),
+        oeuvreProbable: normalizeDetectedOeuvre(cached.oeuvreProbable),
+        hasDualOptions: Boolean(cached.hasDualOptions),
+      };
+      applyDetectedResult(fromCache);
+      return fromCache;
+    }
+
+    if (teacherDetectInFlightRef.current && teacherDetectInFlightRef.current.consigne === cleanConsigne) {
+      setIsDetectingTeacherTheme(true);
+      try {
+        const shared = await teacherDetectInFlightRef.current.promise;
+        if (shared) applyDetectedResult(shared);
+        return shared;
+      } finally {
+        setIsDetectingTeacherTheme(false);
+      }
+    }
+
+    setIsDetectingTeacherTheme(true);
+    setTeacherThemeDetectError(null);
+
+    const requestPromise = (async () => {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+      try {
+        const res = await fetch('/api/analyze-atelier-subject', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            sujet: cleanConsigne,
+            titre: '',
+            oeuvre: '',
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success && data?.analysis?.themeName) {
+          const fullResult: SubjectAnalysis = {
+            ...data.analysis,
+            cleanSubject: cleanConsigne,
+            isAiAnalyzed: true,
+          };
+          atelierAiAnalysisCache.set(cacheKey, fullResult);
+          return {
+            themeName: formatDetectedThemeTitle(data.analysis.themeName),
+            oeuvreProbable: normalizeDetectedOeuvre(data.analysis.oeuvreProbable),
+            hasDualOptions: Boolean(data.analysis.hasDualOptions),
+          };
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+    })();
+
+    teacherDetectInFlightRef.current = { consigne: cleanConsigne, promise: requestPromise };
+
+    try {
+      const detected = await requestPromise;
+      if (detected) {
+        applyDetectedResult(detected);
+      } else if (applyToForm && forceFillTitre) {
+        setTeacherThemeDetectError('Détection momentanément indisponible. Vous pouvez saisir un titre librement ou publier directement.');
+      }
+      return detected;
+    } finally {
+      if (teacherDetectInFlightRef.current?.promise === requestPromise) {
+        teacherDetectInFlightRef.current = null;
+      }
+      setIsDetectingTeacherTheme(false);
+    }
+  };
+
+  // Remplissage automatique du thème dès que la consigne est saisie/collée dans le formulaire enseignant
+  useEffect(() => {
+    if (!showTeacherModal || editingSubjectId) return;
+    const cleanConsigne = teacherConsigne.trim();
+    if (cleanConsigne.length < 30) return;
+    if (teacherTitreRef.current.trim() && !teacherTitreAutoFilledRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      void detectTeacherSubjectMetadata(cleanConsigne, {
+        forceFillTitre: !teacherTitreRef.current.trim() || teacherTitreAutoFilledRef.current,
+      });
+    }, 900);
+
+    return () => window.clearTimeout(timer);
+  }, [showTeacherModal, teacherConsigne, editingSubjectId]);
 
   // Scanner papier (caméra / galerie + rognage avec bornes ajustables) pour élève et enseignant
   const [scannerTarget, setScannerTarget] = useState<'student' | 'teacher' | null>(null);
@@ -1095,6 +1281,12 @@ export default function App() {
     }
     setEditingSubjectId(subjectItem.id);
     setTeacherTitre(subjectItem.titre);
+    teacherTitreRef.current = subjectItem.titre;
+    teacherTitreAutoFilledRef.current = false;
+    teacherOeuvreManualRef.current = true;
+    teacherPlanManualRef.current = true;
+    setTeacherThemeAutoDetected(false);
+    setTeacherThemeDetectError(null);
     setTeacherOeuvre(subjectItem.oeuvre);
     setTeacherRegion(subjectItem.region);
     setTeacherAnnee(subjectItem.annee);
@@ -1110,6 +1302,12 @@ export default function App() {
   const handleResetTeacherFormToNew = () => {
     setEditingSubjectId(null);
     setTeacherTitre('');
+    teacherTitreRef.current = '';
+    teacherTitreAutoFilledRef.current = false;
+    teacherOeuvreManualRef.current = false;
+    teacherPlanManualRef.current = false;
+    setTeacherThemeAutoDetected(false);
+    setTeacherThemeDetectError(null);
     setTeacherOeuvre('La Boîte à Merveilles');
     setTeacherRegion('Académie Régionale');
     setTeacherAnnee('2024');
@@ -1244,13 +1442,37 @@ export default function App() {
       setShowTeacherAuthModal(true);
       return;
     }
-    if (!teacherTitre.trim() || !teacherConsigne.trim()) {
-      setTeacherFormError('Veuillez renseigner au minimum le titre du sujet et la consigne intégrale.');
+    const cleanConsigne = teacherConsigne.trim();
+    if (!cleanConsigne) {
+      setTeacherFormError('Veuillez saisir ou scanner la consigne intégrale du sujet avant de publier.');
       return;
     }
 
     setIsSavingTeacherSubject(true);
     setTeacherFormError('');
+
+    let resolvedTitre = teacherTitre.trim();
+    let resolvedOeuvre = teacherOeuvre;
+    let resolvedPlan = teacherPlan;
+
+    // Si le titre/thème a été laissé vide, le détecter automatiquement avant l'enregistrement
+    if (!resolvedTitre) {
+      const detected = await detectTeacherSubjectMetadata(cleanConsigne, {
+        forceFillTitre: true,
+        applyToForm: true,
+      });
+      if (detected?.themeName) {
+        resolvedTitre = detected.themeName;
+      } else {
+        resolvedTitre = buildFallbackTitleFromConsigne(cleanConsigne);
+      }
+      if (detected?.oeuvreProbable && !teacherOeuvreManualRef.current) {
+        resolvedOeuvre = detected.oeuvreProbable;
+      }
+      if (typeof detected?.hasDualOptions === 'boolean' && !teacherPlanManualRef.current) {
+        resolvedPlan = detected.hasDualOptions ? 'Plan Dialectique' : 'Plan Simple';
+      }
+    }
 
     const isEditMode = Boolean(editingSubjectId);
     const targetId = editingSubjectId || `prof-${Date.now()}`;
@@ -1262,13 +1484,13 @@ export default function App() {
 
     const updatedSub: RegionalSubject = {
       id: targetId,
-      titre: teacherTitre.trim(),
-      oeuvre: teacherOeuvre,
+      titre: resolvedTitre,
+      oeuvre: resolvedOeuvre,
       region: teacherRegion.trim() || 'Académie Régionale',
       annee: teacherAnnee.trim() || '2026',
       session: teacherSession,
-      consigne: teacherConsigne.trim(),
-      typePlanSuggere: teacherPlan,
+      consigne: cleanConsigne,
+      typePlanSuggere: resolvedPlan,
       conseilsEnseignant: teacherConseils.trim() || undefined,
       dateAjout: existingSub?.dateAjout || new Date().toLocaleDateString('fr-FR'),
       dateModif: nowStr,
@@ -1347,12 +1569,11 @@ export default function App() {
       setCloudSyncWarning(null);
       setTimeout(() => {
         setShowTeacherModal(false);
-        setTeacherFormSuccess(false);
+        handleResetTeacherFormToNew();
         setSubjectLoadNotice(
           `Sujet officiel « ${updatedSub.titre} » ${actionLabel} et enregistré définitivement dans le Cloud (visible sur PC, téléphone et pour tous les élèves) !`
         );
         setTimeout(() => setSubjectLoadNotice(null), 6000);
-        setEditingSubjectId(null);
       }, 900);
     } else if (cloudErrorMsg) {
       setTeacherFormSuccess(false);
@@ -1367,8 +1588,7 @@ export default function App() {
       );
       setTimeout(() => {
         setShowTeacherModal(false);
-        setTeacherFormSuccess(false);
-        setEditingSubjectId(null);
+        handleResetTeacherFormToNew();
       }, 1100);
     }
   };
@@ -7490,7 +7710,7 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveTeacherSubject} className="p-5 sm:p-6 space-y-4">
+            <form onSubmit={handleSaveTeacherSubject} noValidate className="p-5 sm:p-6 space-y-4">
               {teacherFormError && (
                 <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
@@ -7573,17 +7793,64 @@ export default function App() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                  Thème ou Titre du Sujet <span className="text-red-500">*</span>
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Thème ou Titre du Sujet <span className="text-[10px] font-semibold normal-case text-slate-500">(Optionnel)</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isDetectingTeacherTheme || teacherConsigne.trim().length < 10}
+                    onClick={() => {
+                      if (teacherConsigne.trim().length < 10) {
+                        setTeacherThemeDetectError('Saisissez ou scannez d’abord la consigne du sujet.');
+                        return;
+                      }
+                      void detectTeacherSubjectMetadata(teacherConsigne, { forceFillTitre: true });
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 disabled:opacity-45 text-slate-800 border border-slate-300 transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+                    title="Détecter et remplir automatiquement le thème à partir de la consigne"
+                  >
+                    <RefreshCw className={`w-3 h-3 shrink-0 ${isDetectingTeacherTheme ? 'animate-spin text-teal-700' : 'text-teal-700'}`} />
+                    <span>{isDetectingTeacherTheme ? 'Détection en cours...' : 'Remplir automatiquement'}</span>
+                  </button>
+                </div>
                 <input
                   type="text"
-                  required
                   value={teacherTitre}
-                  onChange={(e) => setTeacherTitre(e.target.value)}
-                  placeholder="Ex : L'autorité parentale face à l'autonomie des jeunes..."
+                  onFocus={() => {
+                    if (!teacherTitre.trim() && teacherConsigne.trim().length >= 15 && !isDetectingTeacherTheme) {
+                      void detectTeacherSubjectMetadata(teacherConsigne, { forceFillTitre: true });
+                    }
+                  }}
+                  onChange={(e) => {
+                    setTeacherTitre(e.target.value);
+                    teacherTitreRef.current = e.target.value;
+                    teacherTitreAutoFilledRef.current = false;
+                    setTeacherThemeAutoDetected(false);
+                    setTeacherThemeDetectError(null);
+                  }}
+                  placeholder={
+                    isDetectingTeacherTheme
+                      ? 'Détection automatique du thème en cours...'
+                      : 'Optionnel — rempli automatiquement à partir de la consigne'
+                  }
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-slate-900 outline-none transition"
                 />
+                {isDetectingTeacherTheme && (
+                  <p className="mt-1.5 text-[11px] font-semibold text-teal-800 flex items-center gap-1.5">
+                    <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
+                    <span>Détection automatique du thème en cours...</span>
+                  </p>
+                )}
+                {!isDetectingTeacherTheme && teacherThemeAutoDetected && teacherTitre.trim() && (
+                  <p className="mt-1.5 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span>Thème détecté automatiquement (modifiable librement).</span>
+                  </p>
+                )}
+                {!isDetectingTeacherTheme && teacherThemeDetectError && (
+                  <p className="mt-1.5 text-[11px] font-medium text-amber-800">{teacherThemeDetectError}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -7593,7 +7860,10 @@ export default function App() {
                   </label>
                   <select
                     value={teacherOeuvre}
-                    onChange={(e) => setTeacherOeuvre(e.target.value as any)}
+                    onChange={(e) => {
+                      teacherOeuvreManualRef.current = true;
+                      setTeacherOeuvre(e.target.value as any);
+                    }}
                     className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-slate-900 outline-none transition cursor-pointer"
                   >
                     <option value="La Boîte à Merveilles">La Boîte à Merveilles</option>
@@ -7609,7 +7879,10 @@ export default function App() {
                   </label>
                   <select
                     value={teacherPlan}
-                    onChange={(e) => setTeacherPlan(e.target.value as any)}
+                    onChange={(e) => {
+                      teacherPlanManualRef.current = true;
+                      setTeacherPlan(e.target.value as any);
+                    }}
                     className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-slate-900 outline-none transition cursor-pointer"
                   >
                     <option value="Plan Simple">Plan Simple (Avis univoque)</option>
@@ -7678,7 +7951,6 @@ export default function App() {
                   </div>
                 )}
                 <textarea
-                  required
                   rows={4}
                   value={teacherConsigne}
                   onChange={(e) => setTeacherConsigne(e.target.value)}
@@ -7866,8 +8138,11 @@ export default function App() {
         onTextExtracted={(extractedText) => {
           if (scannerTarget === 'teacher') {
             setTeacherConsigne(extractedText);
-            setTeacherScanNotice('Consigne scannée et insérée automatiquement depuis votre photo !');
+            setTeacherScanNotice('Consigne scannée et insérée automatiquement ! Le thème se détecte automatiquement.');
             setTimeout(() => setTeacherScanNotice(null), 6000);
+            void detectTeacherSubjectMetadata(extractedText, {
+              forceFillTitre: !teacherTitreRef.current.trim() || teacherTitreAutoFilledRef.current,
+            });
           } else {
             setSujet(extractedText);
             setActiveSubjectItem(null);
