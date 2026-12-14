@@ -1464,11 +1464,21 @@ RÈGLES STRICTES :
 4. Respecte exactement les noms propres, titres d'œuvres, guillemets et ponctuations présents sur la feuille.
 5. Si l'image est illisible ou ne contient aucun texte exploitable, retourne une chaîne vide.`;
 
+const SCAN_ESSAY_SYSTEM_INSTRUCTION = `Tu es un lecteur optique ultra-précis spécialisé dans la transcription de copies manuscrites d'élèves en français (production écrite, 1ère Année Baccalauréat Maroc).
+Ta mission unique : transcrire MOT POUR MOT et FIDÈLEMENT la rédaction manuscrite de l'élève visible dans l'image rognée, afin qu'elle puisse être évaluée exactement telle qu'elle a été rédigée.
+
+RÈGLES ABSOLUES :
+1. NE CORRIGE JAMAIS LES FAUTES DE L'ÉLÈVE : conserve strictement ses fautes d'orthographe, de grammaire, de conjugaison, d'accords, d'accents, de syntaxe, de lexique et de ponctuation exactement telles qu'elles apparaissent sur la feuille.
+2. IGNORE LES RATURES : ne transcris pas les mots barrés, raturés ou gribouillés. Ignore également les en-têtes administratifs éventuels (nom, prénom, classe, date, numéro de page, annotations en marge).
+3. RESPECTE LES PARAGRAPHES : recompose proprement les lignes d'un même paragraphe (supprime les tirets de césure en bout de ligne et les retours à la ligne dus uniquement à la largeur de la feuille), mais conserve les vrais changements de paragraphe (introduction, développement, conclusion) séparés par une ligne vide.
+4. Retourne UNIQUEMENT le texte brut de la rédaction de l'élève, sans aucun commentaire, sans préface ("Voici la transcription :"), sans guillemets englobants et sans balises Markdown.
+5. Si l'image est illisible ou ne contient aucun texte exploitable, retourne une chaîne vide.`;
+
 function cleanScannedSubjectText(raw) {
   return String(raw || '')
     .replace(/^```(?:text|txt|markdown)?\s*/i, '')
     .replace(/```\s*$/i, '')
-    .replace(/^(?:voici\s+le\s+(?:texte|sujet)\s*:?\s*)/i, '')
+    .replace(/^(?:voici\s+(?:le\s+(?:texte|sujet)|la\s+(?:transcription|copie|rédaction))\s*:?\s*)/i, '')
     .replace(/\r\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -1488,6 +1498,13 @@ app.post('/api/scan-subject', async (req, res) => {
       code: 'PASSWORD_CHANGED',
     });
   }
+
+  const scanMode = req.body?.scanMode === 'essay' ? 'essay' : 'subject';
+  const systemInstruction = scanMode === 'essay' ? SCAN_ESSAY_SYSTEM_INSTRUCTION : SCAN_SUBJECT_SYSTEM_INSTRUCTION;
+  const userScanPrompt =
+    scanMode === 'essay'
+      ? "Transcris mot pour mot la rédaction manuscrite de l'élève visible sur cette image rognée, en conservant exactement ses fautes et ses paragraphes et en ignorant les ratures."
+      : 'Transcris exactement le texte du sujet visible sur cette image rognée.';
 
   const rawData = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
   const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : 'image/jpeg';
@@ -1521,7 +1538,7 @@ app.post('/api/scan-subject', async (req, res) => {
   if (estimatedBytes > MAX_SCAN_IMAGE_BYTES) {
     return res.status(413).json({
       success: false,
-      error: 'L’image est trop lourde. Veuillez rogner la zone du sujet puis réessayer.',
+      error: 'L’image est trop lourde. Veuillez rogner la zone du texte puis réessayer.',
     });
   }
 
@@ -1535,13 +1552,13 @@ app.post('/api/scan-subject', async (req, res) => {
         model: visionModel,
         temperature: 0.1,
         messages: [
-          { role: 'system', content: SCAN_SUBJECT_SYSTEM_INSTRUCTION },
+          { role: 'system', content: systemInstruction },
           {
             role: 'user',
             content: [
               {
                 type: 'text',
-                text: 'Transcris exactement le texte du sujet visible sur cette image rognée.',
+                text: userScanPrompt,
               },
               {
                 type: 'image_url',
@@ -1560,7 +1577,7 @@ app.post('/api/scan-subject', async (req, res) => {
       }
       errors.push('Aucun texte lisible détecté dans la zone rognée.');
     } catch (err) {
-      console.error('[Scan Sujet OpenAI Erreur]', err?.message || err);
+      console.error('[Scan Texte OpenAI Erreur]', err?.message || err);
       errors.push(err?.message || 'Erreur lecture image');
     }
   }
@@ -1579,12 +1596,12 @@ app.post('/api/scan-subject', async (req, res) => {
               },
             },
             {
-              text: 'Transcris exactement le texte du sujet visible sur cette image rognée.',
+              text: userScanPrompt,
             },
           ],
         },
         config: {
-          systemInstruction: SCAN_SUBJECT_SYSTEM_INSTRUCTION,
+          systemInstruction,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       });
