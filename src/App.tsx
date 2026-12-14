@@ -1258,10 +1258,11 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [showTeacherModal, teacherConsigne, editingSubjectId]);
 
-  // Scanner papier (caméra / galerie + rognage avec bornes ajustables) pour élève et enseignant
-  const [scannerTarget, setScannerTarget] = useState<'student' | 'teacher' | null>(null);
+  // Scanner papier (caméra / galerie + rognage avec bornes ajustables) pour élève, enseignant et copie manuscrite
+  const [scannerTarget, setScannerTarget] = useState<'student' | 'teacher' | 'essay' | null>(null);
   const [studentScanNotice, setStudentScanNotice] = useState<string | null>(null);
   const [teacherScanNotice, setTeacherScanNotice] = useState<string | null>(null);
+  const [essayScanNotice, setEssayScanNotice] = useState<string | null>(null);
 
   const handleOpenTeacherModal = () => {
     if (isTeacherAuthenticated) {
@@ -6306,21 +6307,33 @@ export default function App() {
                 <span>Manuscrit Rédactionnel du Candidat</span>
               </h2>
 
-              {/* Bouton au-dessous du Manuscrit Rédactionnel du Candidat (couleur rose & symbole d'atelier Hammer) */}
-              <button
-                type="button"
-                onClick={handleToggleAtelier}
-                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-black tracking-wide transition-all cursor-pointer shadow-xs active:scale-95 border ${
-                  showAtelier
-                    ? 'bg-rose-500 text-white border-rose-600 ring-2 ring-rose-300 shadow-md'
-                    : 'bg-rose-100 text-rose-950 border-rose-300 hover:bg-rose-200 hover:border-rose-400'
-                }`}
-                title="Ouvrir l'Atelier de Production : aide pas-à-pas, connecteurs colorés, exemples des œuvres et variantes de reformulation"
-              >
-                <Hammer className={`w-3.5 h-3.5 shrink-0 ${showAtelier ? 'text-white' : 'text-rose-600'}`} />
-                <span>Atelier de Production</span>
-                {showAtelier && <span className="text-[10px] font-black text-white bg-rose-700 px-1.5 py-0.5 rounded-full">OUVERT</span>}
-              </button>
+              {/* Boutons au-dessous du Manuscrit Rédactionnel : Atelier de Production + Scanner ma copie */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleAtelier}
+                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-black tracking-wide transition-all cursor-pointer shadow-xs active:scale-95 border ${
+                    showAtelier
+                      ? 'bg-rose-500 text-white border-rose-600 ring-2 ring-rose-300 shadow-md'
+                      : 'bg-rose-100 text-rose-950 border-rose-300 hover:bg-rose-200 hover:border-rose-400'
+                  }`}
+                  title="Ouvrir l'Atelier de Production : aide pas-à-pas, connecteurs colorés, exemples des œuvres et variantes de reformulation"
+                >
+                  <Hammer className={`w-3.5 h-3.5 shrink-0 ${showAtelier ? 'text-white' : 'text-rose-600'}`} />
+                  <span>Atelier de Production</span>
+                  {showAtelier && <span className="text-[10px] font-black text-white bg-rose-700 px-1.5 py-0.5 rounded-full">OUVERT</span>}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setScannerTarget('essay')}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-black tracking-wide bg-teal-600 hover:bg-teal-700 text-white border border-teal-700/40 transition-all cursor-pointer shadow-xs active:scale-95"
+                  title="Prendre votre copie manuscrite en photo, ajuster le rognage et insérer fidèlement votre rédaction (supporte plusieurs pages)"
+                >
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  <span>Scanner ma copie</span>
+                </button>
+              </div>
             </div>
 
             {/* À DROITE : La palette d'encres et les boutons d'options alignés */}
@@ -6403,6 +6416,34 @@ export default function App() {
               >
                 ✕
               </button>
+            </div>
+          )}
+
+          {/* Confirmation après scan de la copie manuscrite */}
+          {essayScanNotice && (
+            <div className="mb-4 px-3.5 py-2.5 bg-teal-50 border border-teal-300 rounded-xl text-xs font-semibold text-teal-950 flex flex-wrap items-center justify-between gap-2 animate-fade-in shadow-2xs">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
+                <span>{essayScanNotice}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setScannerTarget('essay')}
+                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold transition cursor-pointer flex items-center gap-1"
+                >
+                  <Camera className="w-3 h-3" />
+                  <span>+ Scanner la page suivante</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEssayScanNotice(null)}
+                  className="text-teal-700 hover:text-teal-950 p-0.5 cursor-pointer"
+                  title="Fermer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
 
@@ -8127,15 +8168,19 @@ export default function App() {
       {/* MODAL SCANNER PAPIER (CAMÉRA / GALERIE + ROGNAGE AVEC BORNES AJUSTABLES) */}
       <SubjectScannerModal
         isOpen={scannerTarget !== null}
+        mode={scannerTarget === 'essay' ? 'essay' : 'subject'}
+        hasExistingText={scannerTarget === 'essay' && Boolean(texte.trim())}
         targetLabel={
           scannerTarget === 'teacher'
             ? 'Consigne Intégrale du Sujet (Enseignant)'
+            : scannerTarget === 'essay'
+            ? 'Manuscrit Rédactionnel du Candidat'
             : 'Consigne du Sujet'
         }
         getAuthHeaders={buildAuthHeaders}
         onClose={() => setScannerTarget(null)}
         onSessionExpired={(msg) => forceLockSession(msg)}
-        onTextExtracted={(extractedText) => {
+        onTextExtracted={(extractedText, insertMode) => {
           if (scannerTarget === 'teacher') {
             setTeacherConsigne(extractedText);
             setTeacherScanNotice('Consigne scannée et insérée automatiquement ! Le thème se détecte automatiquement.');
@@ -8143,6 +8188,15 @@ export default function App() {
             void detectTeacherSubjectMetadata(extractedText, {
               forceFillTitre: !teacherTitreRef.current.trim() || teacherTitreAutoFilledRef.current,
             });
+          } else if (scannerTarget === 'essay') {
+            const shouldAppend = insertMode === 'append' && Boolean(texte.trim());
+            handleInjectFromAtelier(extractedText, shouldAppend ? 'append' : 'replace');
+            setEssayScanNotice(
+              shouldAppend
+                ? 'Page suivante scannée et ajoutée à la suite de votre rédaction ! Relisez rapidement si besoin avant l’évaluation.'
+                : 'Copie manuscrite scannée et insérée fidèlement dans la zone de rédaction ! Vous pouvez la relire ou ajouter une autre page.'
+            );
+            setTimeout(() => setEssayScanNotice(null), 10000);
           } else {
             setSujet(extractedText);
             setActiveSubjectItem(null);
