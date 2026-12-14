@@ -33,10 +33,12 @@ type DragHandle =
 
 interface SubjectScannerModalProps {
   isOpen: boolean;
+  mode?: 'subject' | 'essay';
+  hasExistingText?: boolean;
   targetLabel?: string;
   getAuthHeaders: () => Record<string, string>;
   onClose: () => void;
-  onTextExtracted: (extractedText: string) => void;
+  onTextExtracted: (extractedText: string, insertMode?: 'replace' | 'append') => void;
   onSessionExpired?: (message?: string) => void;
 }
 
@@ -96,7 +98,8 @@ async function renderOrientedImage(
 async function cropImageToJpeg(
   orientedDataUrl: string,
   crop: CropRect,
-  maxOutputDimension = 1600
+  maxOutputDimension = 1600,
+  jpegQuality = 0.88
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -123,7 +126,7 @@ async function cropImageToJpeg(
       ctx.fillRect(0, 0, targetW, targetH);
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
 
-      resolve(canvas.toDataURL('image/jpeg', 0.88));
+      resolve(canvas.toDataURL('image/jpeg', jpegQuality));
     };
     img.onerror = () => reject(new Error('Erreur lors de la préparation de la zone rognée.'));
     img.src = orientedDataUrl;
@@ -132,16 +135,20 @@ async function cropImageToJpeg(
 
 export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
   isOpen,
+  mode = 'subject',
+  hasExistingText = false,
   targetLabel = 'Consigne du Sujet',
   getAuthHeaders,
   onClose,
   onTextExtracted,
   onSessionExpired,
 }) => {
+  const isEssayMode = mode === 'essay';
   const [sourceImageUrl, setSourceImageUrl] = useState<string | null>(null);
   const [orientedImageUrl, setOrientedImageUrl] = useState<string | null>(null);
   const [rotation, setRotation] = useState<number>(0);
   const [crop, setCrop] = useState<CropRect>(DEFAULT_CROP);
+  const [insertMode, setInsertMode] = useState<'append' | 'replace'>('append');
   const [isPreparingImage, setIsPreparingImage] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -168,11 +175,14 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
       setOrientedImageUrl(null);
       setRotation(0);
       setCrop(DEFAULT_CROP);
+      setInsertMode('append');
       setIsPreparingImage(false);
       setIsScanning(false);
       setErrorMessage(null);
+    } else {
+      setInsertMode(hasExistingText ? 'append' : 'replace');
     }
-  }, [isOpen]);
+  }, [isOpen, hasExistingText]);
 
   useEffect(() => {
     return () => {
@@ -341,7 +351,12 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
     setErrorMessage(null);
 
     try {
-      const croppedDataUrl = await cropImageToJpeg(orientedImageUrl, crop, 1600);
+      const croppedDataUrl = await cropImageToJpeg(
+        orientedImageUrl,
+        crop,
+        isEssayMode ? 1900 : 1600,
+        isEssayMode ? 0.9 : 0.88
+      );
       const res = await fetch('/api/scan-subject', {
         method: 'POST',
         credentials: 'include',
@@ -349,6 +364,7 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
         body: JSON.stringify({
           imageBase64: croppedDataUrl,
           mimeType: 'image/jpeg',
+          scanMode: mode,
         }),
       });
 
@@ -368,12 +384,16 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
       if (!res.ok || !data?.success || !data?.text) {
         setErrorMessage(
           data?.error ||
-            'Impossible de lire le texte dans la zone sélectionnée. Ajustez les bornes autour du sujet puis réessayez.'
+            (isEssayMode
+              ? 'Impossible de lire votre écriture dans la zone sélectionnée. Ajustez les bornes autour de votre copie (ou rapprochez la photo) puis réessayez.'
+              : 'Impossible de lire le texte dans la zone sélectionnée. Ajustez les bornes autour du sujet puis réessayez.')
         );
         return;
       }
 
-      onTextExtracted(String(data.text).trim());
+      const resolvedInsertMode: 'append' | 'replace' =
+        isEssayMode && hasExistingText ? insertMode : 'replace';
+      onTextExtracted(String(data.text).trim(), resolvedInsertMode);
       onClose();
     } catch {
       setErrorMessage('Erreur de connexion lors de la lecture de la photo. Veuillez réessayer.');
@@ -404,10 +424,12 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="font-outfit font-bold text-sm sm:text-base leading-tight truncate">
-                Scanner un sujet papier
+                {isEssayMode ? 'Scanner ma copie manuscrite' : 'Scanner un sujet papier'}
               </h3>
               <p className="text-[11px] text-slate-300 truncate">
-                Insertion automatique dans « {targetLabel} » après rognage
+                {isEssayMode
+                  ? `Insertion fidèle dans « ${targetLabel} » après rognage`
+                  : `Insertion automatique dans « ${targetLabel} » après rognage`}
               </p>
             </div>
           </div>
@@ -450,10 +472,51 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
                   <span>Comment ça marche (2 étapes rapides) :</span>
                 </p>
                 <ol className="list-decimal list-inside space-y-1 text-teal-900/90">
-                  <li>Prenez la feuille d&apos;examen en photo ou choisissez une image de votre galerie.</li>
-                  <li>Déplacez les <strong>bornes de rognage</strong> pour encadrer uniquement le sujet, puis lancez le scan : le texte s&apos;insère automatiquement.</li>
+                  {isEssayMode ? (
+                    <>
+                      <li>Prenez votre feuille manuscrite en photo (page par page si votre rédaction fait plusieurs pages) ou choisissez une image de votre galerie.</li>
+                      <li>Déplacez les <strong>bornes de rognage</strong> pour encadrer votre texte : il s&apos;insère fidèlement (en gardant vos paragraphes et sans corriger vos fautes) pour une évaluation exacte.</li>
+                    </>
+                  ) : (
+                    <>
+                      <li>Prenez la feuille d&apos;examen en photo ou choisissez une image de votre galerie.</li>
+                      <li>Déplacez les <strong>bornes de rognage</strong> pour encadrer uniquement le sujet, puis lancez le scan : le texte s&apos;insère automatiquement.</li>
+                    </>
+                  )}
                 </ol>
               </div>
+
+              {isEssayMode && hasExistingText && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <p className="text-xs font-bold text-slate-800">
+                    Votre zone de rédaction contient déjà du texte :
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInsertMode('append')}
+                      className={`px-3 py-2 rounded-lg text-xs font-bold border transition text-left cursor-pointer ${
+                        insertMode === 'append'
+                          ? 'bg-teal-600 text-white border-teal-700 shadow-2xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      + Ajouter à la suite (page suivante)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInsertMode('replace')}
+                      className={`px-3 py-2 rounded-lg text-xs font-bold border transition text-left cursor-pointer ${
+                        insertMode === 'replace'
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      Remplacer le texte actuel
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <button
@@ -499,8 +562,12 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
               {/* Barre d'outils d'ajustement */}
               <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 border border-slate-200 px-3 py-2 rounded-xl">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                  <Crop className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>Ajustez les coins et les bords sur le sujet</span>
+                  <Crop className="w-4 h-4 text-teal-600 shrink-0" />
+                  <span>
+                    {isEssayMode
+                      ? 'Ajustez les coins et les bords sur votre rédaction'
+                      : 'Ajustez les coins et les bords sur le sujet'}
+                  </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
@@ -678,16 +745,54 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
 
                 {isScanning && (
                   <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-3 text-white p-4 text-center z-20">
-                    <span className="w-9 h-9 border-3 border-amber-400 border-t-transparent rounded-full animate-spin" />
+                    <span className="w-9 h-9 border-3 border-teal-400 border-t-transparent rounded-full animate-spin" />
                     <div>
-                      <p className="font-outfit font-bold text-sm">Lecture du texte de la zone rognée...</p>
+                      <p className="font-outfit font-bold text-sm">
+                        {isEssayMode
+                          ? 'Lecture fidèle de votre copie manuscrite...'
+                          : 'Lecture du texte de la zone rognée...'}
+                      </p>
                       <p className="text-xs text-slate-300 mt-1">
-                        Le sujet va s&apos;insérer automatiquement dans un instant.
+                        {isEssayMode
+                          ? 'Votre rédaction va s’insérer automatiquement dans un instant.'
+                          : 'Le sujet va s’insérer automatiquement dans un instant.'}
                       </p>
                     </div>
                   </div>
                 )}
               </div>
+
+              {isEssayMode && hasExistingText && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                  <span className="font-bold text-slate-700">Mode d&apos;insertion :</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isScanning}
+                      onClick={() => setInsertMode('append')}
+                      className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+                        insertMode === 'append'
+                          ? 'bg-teal-600 text-white border-teal-700'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      Ajouter à la suite
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isScanning}
+                      onClick={() => setInsertMode('replace')}
+                      className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+                        insertMode === 'replace'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      Remplacer
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -725,7 +830,13 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
               ) : (
                 <>
                   <Check className="w-4 h-4 stroke-[3]" />
-                  <span>Scanner et insérer le sujet</span>
+                  <span>
+                    {isEssayMode
+                      ? hasExistingText && insertMode === 'append'
+                        ? 'Scanner et ajouter à la suite'
+                        : 'Scanner et insérer ma copie'
+                      : 'Scanner et insérer le sujet'}
+                  </span>
                 </>
               )}
             </button>
