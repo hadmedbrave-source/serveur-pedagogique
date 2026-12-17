@@ -2197,26 +2197,32 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOeuvre, selectedPlan, selectedStance]);
 
-  // Validation d'une variante choisie et passage à l'étape suivante
-  const handleApplyVariant = (chosenText: string) => {
-    if (reformulationStep === 'INTRO') {
-      setIntroValidatedText(chosenText);
-      onInjectContent(chosenText + '\n\n', 'append');
+  // Validation d'une variante choisie (ou du texte rédigé directement) et passage à l'étape suivante
+  const handleApplyVariant = (chosenText: string, explicitStep?: EtapeId) => {
+    const cleanText = String(chosenText || '').trim();
+    if (!cleanText) return;
+    const targetStep: EtapeId =
+      explicitStep || (showReformulations && reformulationStep ? reformulationStep : currentStep);
+
+    if (targetStep === 'INTRO') {
+      setIntroValidatedText(cleanText);
+      onInjectContent(cleanText + '\n\n', 'append');
       setCurrentStep('DEV_AXE1');
-    } else if (reformulationStep === 'DEV_AXE1') {
-      setDev1ValidatedText(chosenText);
-      onInjectContent('  ' + chosenText + '\n\n', 'append');
+    } else if (targetStep === 'DEV_AXE1') {
+      setDev1ValidatedText(cleanText);
+      onInjectContent('  ' + cleanText + '\n\n', 'append');
       setCurrentStep('DEV_AXE2');
-    } else if (reformulationStep === 'DEV_AXE2') {
-      setDev2ValidatedText(chosenText);
-      onInjectContent('  ' + chosenText + '\n\n', 'append');
+    } else if (targetStep === 'DEV_AXE2') {
+      setDev2ValidatedText(cleanText);
+      onInjectContent('  ' + cleanText + '\n\n', 'append');
       setCurrentStep('CONCL');
-    } else if (reformulationStep === 'CONCL') {
-      setConclValidatedText(chosenText);
-      onInjectContent(chosenText, 'append');
+    } else if (targetStep === 'CONCL') {
+      setConclValidatedText(cleanText);
+      onInjectContent(cleanText, 'append');
       setCurrentStep('FINAL');
     }
     setShowReformulations(false);
+    setReformulationStep(null);
     showToast('Étape validée et transférée dans votre manuscrit !');
   };
 
@@ -3033,7 +3039,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                       showToast('Veuillez compléter au moins une phrase avant de valider.');
                       return;
                     }
-                    handleApplyVariant(full);
+                    handleApplyVariant(full, 'INTRO');
                   }}
                   className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
                 >
@@ -3395,7 +3401,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     ? `${cleanAmorce} `
                     : `${cleanAmorce.replace(/[,;:\s]+$/, '')}, `;
                   const full = `${prefix}${arg} ${dev1Explication.trim()} ${dev1Exemple.trim()}`.replace(/\s+/g, ' ').trim();
-                  handleApplyVariant(full);
+                  handleApplyVariant(full, 'DEV_AXE1');
                 }}
                 className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
               >
@@ -3756,7 +3762,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                   }
                   const cleanAmorce = dev2Amorce.trim().replace(/[,;:\s]+$/, '');
                   const full = `${cleanAmorce}, ${dev2Argument.trim()} ${dev2Explication.trim()} ${dev2Exemple.trim()}`.replace(/\s+/g, ' ').trim();
-                  handleApplyVariant(full);
+                  handleApplyVariant(full, 'DEV_AXE2');
                 }}
                 className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
               >
@@ -4006,7 +4012,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
                   const endPunct = /[.!?]$/.test(cleanPvd) ? '' : '.';
                   const full = `${prefix}${cleanPvd}${endPunct} ${conclOuverture.trim()}`.replace(/\s+/g, ' ').trim();
-                  handleApplyVariant(full);
+                  handleApplyVariant(full, 'CONCL');
                 }}
                 className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
               >
@@ -4178,8 +4184,9 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 type="button"
                 disabled={!selectedVariante}
                 onClick={() => {
-                  if (selectedVariante === 'A') handleApplyVariant(varianteA);
-                  else if (selectedVariante === 'B') handleApplyVariant(varianteB);
+                  const activeStep = reformulationStep || currentStep;
+                  if (selectedVariante === 'A') handleApplyVariant(varianteA, activeStep);
+                  else if (selectedVariante === 'B') handleApplyVariant(varianteB, activeStep);
                 }}
                 className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-md"
               >
