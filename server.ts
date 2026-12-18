@@ -1483,6 +1483,83 @@ function detectExplicitOeuvreInText(sujet: string, titre = ''): string | null {
   return null;
 }
 
+function getOeuvreReferenceSheet(oeuvre: string): string {
+  if (oeuvre === 'La Boîte à Merveilles') {
+    return `
+FICHE OFFICIELLE VÉRIFIÉE — "La Boîte à Merveilles" d'Ahmed Sefrioui (roman autobiographique) :
+- SEULS PERSONNAGES RÉELS AUTORISÉS : Sidi Mohammed (le narrateur enfant de 6 ans, rêveur et solitaire), Lalla Zoubida (sa mère, affectueuse mais superstitieuse), Maâlem Abdeslem (son père, tisserand honnête et courageux), Rahma (voisine du 1er étage), Zineb (fille de Rahma, 7 ans), Driss El Aouad (mari de Rahma), Fatma Bziouya (voisine du 2e étage), la Chouafa Lalla Kanza (voyante du rez-de-chaussée), Lalla Aïcha (grande amie de Lalla Zoubida), Moulay Larbi (mari de Lalla Aïcha, babouchier), Abdelkader (associé ingrat de Moulay Larbi), le Fqih (maître sévère du Msid), Sidi El Arafi (voyant aveugle sage), Abdellah l'épicier (conteur), Driss le teigneux (apprenti du père).
+- VRAIS ÉPISODES DU ROMAN À UTILISER (choisis celui qui correspond le mieux au thème du sujet) :
+  1. PARDON / RÉCONCILIATION / SOLIDARITÉ : Après une violente dispute au sujet de la lessive, quand la petite Zineb se perd dans la foule de Fès, Lalla Zoubida oublie aussitôt sa colère, pardonne à sa voisine Rahma, la console et l'aide à retrouver sa fille ; puis Rahma offre un repas aux pauvres pour remercier Dieu.
+  2. INGRATITUDE / TRAHISON / CONFIANCE / INJUSTICE : Moulay Larbi aide son ouvrier Abdelkader à devenir son associé, mais Abdelkader nie sa dette devant le tribunal et ruine son bienfaiteur.
+  3. SOLIDARITÉ FÉMININE / MARIAGE / CONDITION DE LA FEMME : Lalla Aïcha vend ses bijoux et ses meubles pour aider Moulay Larbi à relancer son atelier ; pourtant, une fois enrichi, il épouse en secondes noces la fille du coiffeur, faisant souffrir Lalla Aïcha, qui reste soutenue par son amie fidèle Lalla Zoubida.
+  4. SOLITUDE / ENFANCE / IMAGINATION : Sidi Mohammed, enfant seul de 6 ans sans amis de son âge, trouve refuge dans sa « boîte à merveilles » pleine de petits objets ordinaires (boutons, clous, cabochon de verre) qu'il transforme en amis imaginaires.
+  5. ÉDUCATION / SÉVÉRITÉ / TRADITIONS : Au Msid (école coranique), le Fqih utilise sa baguette de cognassier et la mémorisation sévère, ce qui effraie Sidi Mohammed ; seule la fête de l'Achoura rend le Msid joyeux.
+  6. SUPERSTITION / CROYANCES / RAISON : Lalla Zoubida et Lalla Aïcha consultent la Chouafa, le sanctuaire de Sidi Ali Boughaleb et le voyant aveugle Sidi El Arafi face aux difficultés, tandis que Maâlem Abdeslem reste calme et raisonnable.
+  7. TRAVAIL / COURAGE / DIGNITÉ / ARGENT : Après avoir perdu tout son capital au souk des haïks, Maâlem Abdeslem refuse de mendier ou de s'endetter et part travailler durement comme moissonneur aux environs de Fès pour nourrir sa famille avec honneur.
+  8. JALOUSIE / APPARENCES / MODERNITÉ : Lorsque Fatma Bziouya achète une lampe à pétrole moderne, Lalla Zoubida, jalouse, insiste auprès de son mari pour avoir la même.
+- INTERDICTION ABSOLUE D'INVENTER UN PERSONNAGE (comme « Zouina », « Karim », « Ahmed », « Samira », etc.) ou une scène qui n'existe pas dans le livre !
+`;
+  }
+  if (oeuvre === 'Antigone') {
+    return `
+FICHE OFFICIELLE VÉRIFIÉE — "Antigone" de Jean Anouilh (tragédie moderne) :
+- SEULS PERSONNAGES RÉELS AUTORISÉS : Antigone, Créon (le roi, son oncle), Ismène (sa sœur), Hémon (son fiancé, fils de Créon), la Nourrice, Polynice et Étéocle (ses deux frères morts), Eurydice (femme de Créon), les Gardes (Jonas...), le Chœur, le Messager, le Page.
+- VRAIS ÉPISODES DE LA PIÈCE À UTILISER :
+  1. COURAGE / DEVOIR MORAL / DÉSOBÉISSANCE : Antigone brave l'interdiction du roi Créon pour couvrir de terre le corps de son frère Polynice.
+  2. IDÉALISME vs PRAGMATISME / POUVOIR / COMPROMIS : Confrontation célèbre entre Antigone (qui dit « non » au compromis et au « petit bonheur ») et Créon (qui défend l'ordre de l'État et le devoir politique).
+  3. PRUDENCE / PEUR / RÉALISME : Ismène essaie de dissuader Antigone par peur de la mort et par respect de la loi du roi, avant de vouloir la rejoindre trop tard.
+  4. AMOUR / FIDÉLITÉ / CONFLIT PÈRE-FILS : Hémon supplie son père Créon d'épargner Antigone, puis se tue par fidélité lorsqu'elle meurt.
+  5. INDIFFÉRENCE / OBÉISSANCE AVEUGLE : Les Gardes obéissent sans réfléchir, jouent aux cartes et restent insensibles à la souffrance d'Antigone.
+- INTERDICTION ABSOLUE D'INVENTER UN PERSONNAGE ou une scène qui n'existe pas dans la pièce !
+`;
+  }
+  if (oeuvre === 'Le Dernier Jour d’un Condamné') {
+    return `
+FICHE OFFICIELLE VÉRIFIÉE — "Le Dernier Jour d’un Condamné" de Victor Hugo (roman à thèse) :
+- SEULS PERSONNAGES RÉELS AUTORISÉS : le Condamné (narrateur anonyme, jeune homme cultivé), sa petite fille Marie (âgée de 3 ans), sa femme et sa mère, le prêtre, le geôlier, l'huissier, le friauche (autre condamné), le directeur de la prison, le bourreau, la foule en place de Grève.
+- VRAIS ÉPISODES DU ROMAN À UTILISER :
+  1. ANGOISSE / TORTURE MORALE : Enfermé dans son cachot à Bicêtre, le condamné compte chaque heure et chaque minute qui le séparent de la guillotine.
+  2. SOUFFRANCE DE LA FAMILLE / INNOCENCE : La visite déchirante de sa petite fille Marie (3 ans) qui ne le reconnaît plus et l'appelle « Monsieur », montrant que la peine de mort détruit aussi des innocents.
+  3. DÉSHUMANISATION / PRISON : Le ferrage terrifiant des forçats dans la cour de Bicêtre, la « toilette du condamné » (cheveux et col coupés) et le friauche qui lui prend sa redingote.
+  4. CRUAUTÉ ET INDIFFÉRENCE DE LA FOULE : Sur la place de Grève, la foule curieuse se presse pour regarder l'exécution comme un spectacle cruel au lieu d'éprouver de la pitié.
+  5. ESPOIR VAIN / JUSTICE : Le transfert à la Conciergerie puis à l'Hôtel de Ville, et l'attente désespérée d'une grâce royale qui ne vient jamais.
+- INTERDICTION ABSOLUE D'INVENTER UN PERSONNAGE ou une scène qui n'existe pas dans le roman !
+`;
+  }
+  return '';
+}
+
+const INVENTED_CHARACTER_PATTERN = /\b(zouina|karim|youssef|samira|salma|rachid|omar|nadia|amine|le[ïi]la|hicham|tarik|khalid|sara|hamza|mehdi|malika|khadija|farid|bilal|nabil|sophie|pierre|martin|lucas)\b/i;
+
+function isAuthenticOeuvreExample(text: string, oeuvre: string): boolean {
+  const s = (text || '').trim();
+  if (!s) return false;
+  if (oeuvre === 'Sujet de Société Général') {
+    return !/bo[îi]te\s+[àa]\s+merveilles|sefrioui|sidi\s+mohammed|lalla\s+zoubida|ma[âa]lem\s+abdesl|dar\s+chouafa|lalla\s+a[ïi]cha|moulay\s+larbi|\bantigone\b|anouilh|\bcr[ée]on\b|\bism[èe]ne\b|dernier\s+jour\s+d['’]un\s+condamn[ée]|victor\s+hugo|\bbic[êe]tre\b|\bfriauche\b/i.test(
+      s
+    );
+  }
+  if (INVENTED_CHARACTER_PATTERN.test(s)) {
+    return false;
+  }
+  if (oeuvre === 'La Boîte à Merveilles') {
+    return /sidi\s+mohammed|lalla\s+zoubida|\bzoubida\b|ma[âa]lem\s+abdesl[ae]m|abdesl[ae]m|\brahma\b|\bzineb\b|driss\s+el\s+aouad|fatma\s+bziouya|bziouya|lalla\s+a[ïi]cha|moulay\s+larbi|abdelkader|\bfqih\b|\bmsid\b|chouafa|\bkanza\b|sidi\s+el\s+arafi|\babdellah\b|dar\s+chouafa|bo[îi]te\s+[àa]\s+merveilles|sefrioui|achoura|sidi\s+ali\s+boughaleb|bain\s+maure/i.test(
+      s
+    );
+  }
+  if (oeuvre === 'Antigone') {
+    return /\bantigone\b|\bcr[ée]on\b|\bism[èe]ne\b|\bh[ée]mon\b|\bpolynice\b|\b[ée]t[ée]ocle\b|nourrice|\beurydice\b|\bth[èe]bes\b|\banouilh\b|\bgardes?\b|\bch[œoe]ur\b/i.test(
+      s
+    );
+  }
+  if (oeuvre === 'Le Dernier Jour d’un Condamné') {
+    return /condamn[ée]|\bmarie\b|\bbic[êe]tre\b|\bconciergerie\b|place\s+de\s+gr[èe]ve|victor\s+hugo|\bhugo\b|\bfriauche\b|for[çc]ats|guillotine|ge[ôo]lier|pr[êe]tre|bourreau|h[ôo]tel\s+de\s+ville|[ée]chafaud/i.test(
+      s
+    );
+  }
+  return true;
+}
+
 function sanitizeAtelierString(val: unknown, maxLen = 600): string {
   if (typeof val !== 'string') return '';
   return val.replace(/\s+/g, ' ').trim().slice(0, maxLen);
@@ -1498,6 +1575,10 @@ function sanitizeAtelierAnalysisPayload(parsed: any, forcedOeuvre = '') {
     return null;
   }
 
+  const resolvedOeuvre = forcedOeuvre
+    ? normalizeAtelierOeuvre(forcedOeuvre)
+    : normalizeAtelierOeuvre(parsed.oeuvreProbable);
+
   const sanitizeExamples = (arr: unknown, pole: 'these' | 'antithese') => {
     if (!Array.isArray(arr)) return [];
     return arr
@@ -1509,6 +1590,9 @@ function sanitizeAtelierAnalysisPayload(parsed: any, forcedOeuvre = '') {
         const argumentLie = sanitizeAtelierString(item?.argumentLie, 260);
         const explicationArgument = sanitizeAtelierString(item?.explicationArgument, 350);
         if (!situation || !phraseComplete) return null;
+        if (!isAuthenticOeuvreExample(`${situation} ${phraseComplete}`, resolvedOeuvre)) {
+          return null;
+        }
         return {
           id: `ai-${pole}-${idx + 1}`,
           theme: themeName,
@@ -1533,7 +1617,11 @@ function sanitizeAtelierAnalysisPayload(parsed: any, forcedOeuvre = '') {
         const titreCourt = sanitizeAtelierString(item?.titreCourt, 120);
         const argumentClair = sanitizeAtelierString(item?.argumentClair, 350);
         const explicationSimple = sanitizeAtelierString(item?.explicationSimple, 420);
-        const exempleAssocie = sanitizeAtelierString(item?.exempleAssocie, 420);
+        const rawExempleAssocie = sanitizeAtelierString(item?.exempleAssocie, 420);
+        const exempleAssocie =
+          rawExempleAssocie && isAuthenticOeuvreExample(rawExempleAssocie, resolvedOeuvre)
+            ? rawExempleAssocie
+            : '';
         if (!titreCourt || !argumentClair) return null;
         return {
           id: `ai-arg-${prefix}-${idx + 1}`,
@@ -1726,9 +1814,10 @@ RÈGLES PÉDAGOGIQUES IMPÉRATIVES :
 3. FORMAT EXACT DES PHRASES :
    - Arguments ("dev1Args*", "dev2Args*") : prêts à suivre une amorce comme « En premier lieu, » ou « Cependant, » → commencent par une minuscule (sauf nom propre), se terminent par « . », SANS connecteur d'amorce (« En premier lieu », « D'une part », « Cependant », « En revanche ») au début.
    - Explications ("dev1Exps*", "dev2Exps*") : phrases simples, complètes et concrètes commençant par un connecteur explicatif varié (« En effet, ... », « Autrement dit, ... », « Cela s'explique par le fait que ... », « Car ... », « Concrètement, ... », « C'est ainsi que ... ») et se terminant par « . ».
-4. EXEMPLES PRÉCIS ET RESPECT STRICT DE L'ŒUVRE :
-   - exemplesAxe1 (3 objets) et exemplesAxe2 (3 objets différents) :
-     • SI une des 3 œuvres de 1ère Bac est explicitement imposée ou citée dans le sujet, tous les exemples doivent venir EXCLUSIVEMENT de cette œuvre (scènes et personnages réels).
+4. EXEMPLES 100% AUTHENTIQUES ET RESPECT STRICT DE L'ŒUVRE (ZÉRO INVENTION) :
+   - exemplesAxe1 (3 objets), exemplesAxe2 (3 objets différents) et exempleAssocie dans modelArgs* :
+     • SI une des 3 œuvres de 1ère Bac est imposée ou citée dans le sujet, TOUS les exemples doivent venir EXCLUSIVEMENT de la FICHE OFFICIELLE VÉRIFIÉE de cette œuvre (vrais personnages et vraies scènes du livre, nommés exactement tels qu'ils existent dans le livre).
+     • INTERDICTION ABSOLUE d'inventer des prénoms ou personnages fictifs (comme « Zouina », « Karim », « Ahmed », « Samira », etc.) ou des scènes qui n'existent pas dans l'œuvre !
      • SI c'est un "Sujet de Société Général" OU si le niveau est "Tronc Commun" : INTERDICTION ABSOLUE de citer "La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné" ou leurs personnages ! Donne uniquement des exemples concrets et simples de la vie quotidienne au Maroc ou dans la société actuelle.
 5. Réponds UNIQUEMENT en JSON valide respectant strictement le schéma demandé.`;
 
@@ -1925,12 +2014,12 @@ app.post('/api/analyze-atelier-subject', async (req, res) => {
   const oeuvreContextLine =
     effectiveOeuvre === 'Sujet de Société Général'
       ? `Cadre imposé : "Sujet de Société Général" (AUCUNE œuvre de 1ère Bac ! NE CITE JAMAIS "La Boîte à Merveilles", "Antigone" ou "Le Dernier Jour d’un Condamné" dans les accroches ni dans les exemples !)\n`
-      : `Œuvre liée imposée : "${effectiveOeuvre}" (RESPECTE CETTE ŒUVRE dans au moins 5 des 6 accroches et dans les exemples !)\n`;
+      : `Œuvre liée imposée : "${effectiveOeuvre}" (RESPECTE STRICTEMENT CETTE ŒUVRE avec UNIQUEMENT ses vrais personnages et vrais épisodes dans les accroches et dans TOUS les exemples ! ZÉRO personnage inventé !)\n${getOeuvreReferenceSheet(effectiveOeuvre)}`;
 
   const part1UserPrompt = `Analyse ce sujet de production écrite et retourne le JSON strict en français TRÈS SIMPLE, CLAIR ET FACILE À COMPRENDRE contenant :
 1) Les clés d'analyse : themeName, oeuvreProbable (fixée à "${effectiveOeuvre}"), these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt.
 2) L'objet "introConclChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } en français simple et clair pour CHACUNE de ces 10 clés (+ prisesDePositionSimpleAlt si hasDualOptions=true) :
-   - "accroches" (6 accroches simples et claires ; ${effectiveOeuvre === 'Sujet de Société Général' ? 'uniquement ancrées sur la vie quotidienne / la société actuelle, SANS citer aucun roman de 1ère Bac !' : `cite explicitement "${effectiveOeuvre}" dans au moins 5 choix !`})
+   - "accroches" (6 accroches simples et claires ; ${effectiveOeuvre === 'Sujet de Société Général' ? 'uniquement ancrées sur la vie quotidienne / la société actuelle, SANS citer aucun roman de 1ère Bac !' : `cite explicitement "${effectiveOeuvre}" dans au moins 5 choix, en restant 100% fidèle aux vrais personnages et épisodes de l'œuvre !`})
    - "thesesDialectique" (6 PHRASES COMPLÈTES DE CONFRONTATION en langage simple opposant LES DEUX AVIS dans la même phrase — JAMAIS un seul avis !)
    - "prisesDePositionSimple" (6 prises de position personnelles simples et claires pour Plan Simple)
    - "prisesDePositionSimpleAlt" (6 choix simples pour l'avis opposé si hasDualOptions=true, sinon [])
@@ -1946,7 +2035,7 @@ ${levelContextLine}${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreC
 """${boundedSujet}"""`;
 
   const part2UserPrompt = `Pour ce sujet de production écrite, retourne le JSON strict en français TRÈS SIMPLE, CLAIR ET FACILE À COMPRENDRE contenant :
-1) "exemplesAxe1" (3 objets { situation, connecteur, phraseComplete, analyse, argumentLie, explicationArgument } pour l'Axe 1) et "exemplesAxe2" (3 objets différents pour l'Axe 2). ${effectiveOeuvre === 'Sujet de Société Général' ? 'Exemples concrets et simples de la vie quotidienne / société actuelle (INTERDICTION de citer un roman de 1ère Bac !).' : `Exemples tirés exclusivement de "${effectiveOeuvre}".`}
+1) "exemplesAxe1" (3 objets { situation, connecteur, phraseComplete, analyse, argumentLie, explicationArgument } pour l'Axe 1) et "exemplesAxe2" (3 objets différents pour l'Axe 2). ${effectiveOeuvre === 'Sujet de Société Général' ? 'Exemples concrets et simples de la vie quotidienne / société actuelle (INTERDICTION de citer un roman de 1ère Bac !).' : `Exemples tirés EXCLUSIVEMENT des vrais personnages et vrais épisodes de "${effectiveOeuvre}" listés dans la fiche ci-dessous (INTERDICTION ABSOLUE d'inventer un personnage comme Zouina ou une fausse scène !).`}
 2) "modelArgsAxe1" (2 objets { titreCourt, argumentClair, explicationSimple, exempleAssocie } pour Thèse Dialectique), "modelArgsAxe2" (2 objets pour Antithèse Dialectique), "modelArgsAxe1Simple" (2 objets pour 1er argument du Plan Simple), "modelArgsAxe2Simple" (2 objets pour 2ème argument du Plan Simple soutenant la MÊME thèse).
 3) "devChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } en français simple et clair pour CHACUNE de ces 8 clés :
    - "dev1ArgsDialectique" (6 arguments simples Axe 1 Thèse, sans connecteur d'amorce)
@@ -2080,10 +2169,10 @@ RÈGLES STRICTES :
 1. LANGAGE TRÈS SIMPLE ET CLAIR (PRIORITÉ ABSOLUE) :
    - Utilise des phrases courtes ou moyennes (12 à 22 mots max) et un vocabulaire courant, simple et précis.
    - INTERDICTION ABSOLUE d'utiliser des mots trop difficiles, littéraires ou universitaires (exemples interdits : « cantonnées », « s'émanciper », « en mutation », « freins persistent », « subsistent », « paradigme », « apanage », « inhérent », « corolaire », « résilience »). Préfère toujours des mots simples et directs (« limitées », « devenir libres », « qui change », « obstacles qui restent »).
-2. RESPECT STRICT DE L'ŒUVRE ET DU NIVEAU :
+2. RESPECT STRICT ET AUTHENTIQUE DE L'ŒUVRE ET DU NIVEAU :
    - Si le cadre indiqué est "Sujet de Société Général" OU si le niveau est "Tronc Commun", INTERDICTION ABSOLUE de citer "La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné", leurs auteurs ou leurs personnages ! Parle uniquement de la vie quotidienne et de la société actuelle.
-   - Si une œuvre de 1ère Bac précise est indiquée, appuie-toi naturellement sur cette œuvre sans inventer de faits.
-3. FIDÉLITÉ AU SUJET ET AU BROUILLON DE L'ÉLÈVE : si l'élève a déjà saisi un brouillon, respecte ses idées principales tout en rendant la rédaction fluide, simple, correcte et parfaitement cohérente avec le sujet exact et le plan choisi. Si le brouillon est vide ou incomplet, rédige directement 6 paragraphes complets adaptés au sujet exact.
+   - Si une œuvre de 1ère Bac précise est indiquée, appuie-toi UNIQUEMENT sur les vrais personnages et les vrais épisodes de la FICHE OFFICIELLE VÉRIFIÉE fournie ! INTERDICTION ABSOLUE d'inventer des personnages (comme « Zouina », « Karim », « Ahmed », etc.) ou des scènes fictives. Si le brouillon de l'élève contient un exemple bizarre ou un personnage qui n'existe pas dans l'œuvre choisie, CORRIGE-LE en le remplaçant par un VRAI épisode de l'œuvre !
+3. FIDÉLITÉ AU SUJET ET AU BROUILLON DE L'ÉLÈVE : si l'élève a déjà saisi un brouillon, respecte ses idées principales (sauf les erreurs factuelles sur l'œuvre, que tu dois corriger !) tout en rendant la rédaction fluide, simple, correcte et parfaitement cohérente avec le sujet exact et le plan choisi. Si le brouillon est vide ou incomplet, rédige directement 6 paragraphes complets adaptés au sujet exact.
 4. RESPECT DU PLAN :
    - INTRO (Plan Dialectique) : accroche simple liée au sujet + présentation claire des deux avis + question problématique + annonce claire du plan.
    - INTRO (Plan Simple) : accroche simple liée au sujet + prise de position claire et assumée + question problématique + annonce des deux arguments.
@@ -2161,15 +2250,16 @@ app.post('/api/reformulate-atelier-step', async (req, res) => {
     });
   }
 
+  const refSheet = getOeuvreReferenceSheet(rawOeuvre);
   const userPrompt = `Étape à rédiger : ${step}
 Niveau de l'élève : ${isTroncCommun ? 'Tronc Commun (langage très simple, AUCUN roman de 1ère Bac !)' : rawLevel || '1ère BAC (langage simple et clair)'}
 Plan choisi : ${planType === 'SIMPLE' ? 'Plan Simple (un seul avis défendu avec 2 arguments convergents)' : 'Plan Dialectique (Thèse puis Antithèse puis Synthèse)'}
-Cadre / Œuvre : ${rawOeuvre}${rawOeuvre === 'Sujet de Société Général' ? ' (INTERDICTION ABSOLUE de mentionner La Boîte à Merveilles, Antigone ou Le Dernier Jour d’un Condamné !)' : ''}
-${stanceLabel ? `Position choisie par l'élève : ${stanceLabel}\n` : ''}Sujet exact :
+Cadre / Œuvre : ${rawOeuvre}${rawOeuvre === 'Sujet de Société Général' ? ' (INTERDICTION ABSOLUE de mentionner La Boîte à Merveilles, Antigone ou Le Dernier Jour d’un Condamné !)' : ' (Utilise UNIQUEMENT les vrais personnages et vrais épisodes de cette œuvre !)'}
+${refSheet}${stanceLabel ? `Position choisie par l'élève : ${stanceLabel}\n` : ''}Sujet exact :
 """${rawSujet}"""
 ${draftText ? `\nBrouillon actuel de l'élève pour cette étape :\n"""${draftText}"""` : '\n(L’élève n’a pas encore rédigé de brouillon : propose 6 rédactions complètes, très simples et naturelles adaptées au sujet exact.)'}
 
-Génère exactement 3 paires (6 variantes complètes en français TRÈS SIMPLE, CLAIR, NATUREL et sans mots compliqués) au format JSON { "pairs": [...] }.`;
+Génère exactement 3 paires (6 variantes complètes en français TRÈS SIMPLE, CLAIR, NATUREL, sans mots compliqués et avec des exemples 100% AUTHENTIQUES) au format JSON { "pairs": [...] }.`;
 
   const errors: string[] = [];
 
