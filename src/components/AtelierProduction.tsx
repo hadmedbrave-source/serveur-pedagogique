@@ -38,6 +38,8 @@ interface AtelierProductionProps {
   isSubjectValidated: boolean;
   activeSubjectItem?: RegionalSubject | null;
   initialPlanType?: 'DIALECTIQUE' | 'SIMPLE' | 'ANALYTIQUE' | '';
+  filiere?: string;
+  isTroncCommun?: boolean;
   precomputedAiAnalysis?: SubjectAnalysis | null;
   isPrecomputingAi?: boolean;
   precomputedAiError?: string | null;
@@ -132,8 +134,13 @@ export interface SubjectAnalysis {
 export const atelierAiAnalysisCache = new Map<string, SubjectAnalysis>();
 const atelierReformulationCache = new Map<string, AtelierReformulationPair[]>();
 
-export function buildAtelierAnalysisCacheKey(sujet: string, titre?: string, oeuvre?: string): string {
-  return `${(sujet || '').trim()}||${(titre || '').trim()}||${(oeuvre || '').trim()}`;
+export function buildAtelierAnalysisCacheKey(
+  sujet: string,
+  titre?: string,
+  oeuvre?: string,
+  level?: string
+): string {
+  return `${(sujet || '').trim()}||${(titre || '').trim()}||${(oeuvre || '').trim()}||${(level || '').trim()}`;
 }
 
 // Fonction de contraction grammaticale française irréprochable (ex: "de + le choix" -> "du choix", "à + le choix" -> "au choix")
@@ -197,7 +204,11 @@ function cleanQuestionSentence(q: string): string {
   return s;
 }
 
-function analyzeSubjectText(rawSubject: string, subjectItem?: RegionalSubject | null): SubjectAnalysis {
+function analyzeSubjectText(
+  rawSubject: string,
+  subjectItem?: RegionalSubject | null,
+  isTroncCommun = false
+): SubjectAnalysis {
   const clean = (rawSubject || '')
     .replace(/^Sujet\s*:\s*/i, '')
     .replace(/^Consigne\s*:\s*/i, '')
@@ -205,9 +216,12 @@ function analyzeSubjectText(rawSubject: string, subjectItem?: RegionalSubject | 
 
   const lower = (clean + ' ' + (subjectItem?.titre || '') + ' ' + (subjectItem?.consigne || '')).toLowerCase();
 
-  // Détection fidèle de l'œuvre associée
-  let oeuvre = 'La Boîte à Merveilles';
-  if (subjectItem?.oeuvre && subjectItem.oeuvre !== 'Sujet de Société Général' && OEUVRES_DATA[subjectItem.oeuvre]) {
+  // Détection stricte de l'œuvre : Tronc Commun = toujours Sujet de Société Général ;
+  // en 1ère Bac, on ne lie une œuvre QUE si elle est explicitement mentionnée (ou définie par le sujet).
+  let oeuvre = 'Sujet de Société Général';
+  if (isTroncCommun) {
+    oeuvre = 'Sujet de Société Général';
+  } else if (subjectItem?.oeuvre && subjectItem.oeuvre !== 'Sujet de Société Général' && OEUVRES_DATA[subjectItem.oeuvre]) {
     oeuvre = subjectItem.oeuvre;
   } else if (
     lower.includes('antigone') ||
@@ -224,16 +238,18 @@ function analyzeSubjectText(rawSubject: string, subjectItem?: RegionalSubject | 
     lower.includes('condamné') ||
     lower.includes('condamne') ||
     lower.includes('peine de mort') ||
-    lower.includes('hugo') ||
+    lower.includes('victor hugo') ||
     lower.includes('bicêtre') ||
     lower.includes('bicetre') ||
+    lower.includes('conciergerie') ||
     lower.includes('guillotine') ||
     lower.includes('échafaud')
   ) {
     oeuvre = 'Le Dernier Jour d’un Condamné';
   } else if (
-    lower.includes('boîte') ||
-    lower.includes('boite') ||
+    lower.includes('boîte à merveilles') ||
+    lower.includes('boite a merveilles') ||
+    lower.includes('boite à merveilles') ||
     lower.includes('sefrioui') ||
     lower.includes('chouafa') ||
     lower.includes('zoubida') ||
@@ -249,7 +265,7 @@ function analyzeSubjectText(rawSubject: string, subjectItem?: RegionalSubject | 
   } else if (subjectItem?.oeuvre && OEUVRES_DATA[subjectItem.oeuvre]) {
     oeuvre = subjectItem.oeuvre;
   } else {
-    oeuvre = 'La Boîte à Merveilles';
+    oeuvre = 'Sujet de Société Général';
   }
 
   // Extraction thématique précise avec arguments clairs et explications simples
@@ -688,6 +704,8 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   isSubjectValidated,
   activeSubjectItem,
   initialPlanType,
+  filiere = '1ère BAC - Sciences Expérimentales',
+  isTroncCommun = false,
   precomputedAiAnalysis,
   isPrecomputingAi = false,
   precomputedAiError = null,
@@ -695,10 +713,15 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   onInjectContent,
   onClose,
 }) => {
-  // Analyse locale de secours (utilisée uniquement si le serveur IA est indisponible)
-  const localAnalysis = useMemo(() => analyzeSubjectText(sujet, activeSubjectItem), [sujet, activeSubjectItem]);
+  const effectiveLevel = isTroncCommun ? 'Tronc Commun' : filiere;
 
-  // Analyse approfondie du sujet validé par l'IA (prioritaire sur toute détection locale)
+  // Analyse locale de secours (utilisée uniquement si le serveur est indisponible)
+  const localAnalysis = useMemo(
+    () => analyzeSubjectText(sujet, activeSubjectItem, isTroncCommun),
+    [sujet, activeSubjectItem, isTroncCommun]
+  );
+
+  // Analyse approfondie du sujet validé (prioritaire sur toute détection locale)
   const [internalAiAnalysis, setInternalAiAnalysis] = useState<SubjectAnalysis | null>(null);
   const [internalAnalyzing, setInternalAnalyzing] = useState<boolean>(false);
   const [internalAiError, setInternalAiError] = useState<string | null>(null);
@@ -706,7 +729,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   const [userOeuvreOverride, setUserOeuvreOverride] = useState<string | null>(null);
 
   const shouldUseOverrideAnalysis = Boolean(
-    userOeuvreOverride && userOeuvreOverride !== precomputedAiAnalysis?.oeuvreProbable
+    !isTroncCommun && userOeuvreOverride && userOeuvreOverride !== precomputedAiAnalysis?.oeuvreProbable
   );
 
   const effectiveAiAnalysis = shouldUseOverrideAnalysis
@@ -724,14 +747,16 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       return {
         ...localAnalysis,
         ...effectiveAiAnalysis,
+        oeuvreProbable: isTroncCommun ? 'Sujet de Société Général' : effectiveAiAnalysis.oeuvreProbable,
         cleanSubject: localAnalysis.cleanSubject,
         isAiAnalyzed: true,
       };
     }
     return localAnalysis;
-  }, [localAnalysis, effectiveAiAnalysis]);
+  }, [localAnalysis, effectiveAiAnalysis, isTroncCommun]);
 
   const [selectedOeuvre, setSelectedOeuvre] = useState<string>(() => {
+    if (isTroncCommun) return 'Sujet de Société Général';
     if (activeSubjectItem?.oeuvre && OEUVRES_DATA[activeSubjectItem.oeuvre]) {
       return activeSubjectItem.oeuvre;
     }
@@ -741,8 +766,13 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     return localAnalysis.oeuvreProbable;
   });
 
-  // Synchroniser l'œuvre détectée dès que l'analyse du sujet validé arrive (sauf si l'élève a choisi manuellement une œuvre)
+  // Forcer "Sujet de Société Général" dès que l'élève choisit Tronc Commun, ou synchroniser l'œuvre détectée en 1ère Bac
   useEffect(() => {
+    if (isTroncCommun) {
+      setUserOeuvreOverride(null);
+      setSelectedOeuvre('Sujet de Société Général');
+      return;
+    }
     if (
       !userOeuvreOverride &&
       !activeSubjectItem?.oeuvre &&
@@ -751,7 +781,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     ) {
       setSelectedOeuvre(effectiveAiAnalysis.oeuvreProbable);
     }
-  }, [effectiveAiAnalysis?.oeuvreProbable, activeSubjectItem?.oeuvre, userOeuvreOverride]);
+  }, [isTroncCommun, effectiveAiAnalysis?.oeuvreProbable, activeSubjectItem?.oeuvre, userOeuvreOverride]);
 
   useEffect(() => {
     // Si App.tsx gère déjà l'analyse du sujet validé et que l'élève n'a pas changé d'œuvre manuellement, ne pas lancer de doublon
@@ -769,8 +799,10 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       return;
     }
 
-    const targetOeuvre = userOeuvreOverride || activeSubjectItem?.oeuvre || '';
-    const cacheKey = buildAtelierAnalysisCacheKey(cleanSujet, activeSubjectItem?.titre, targetOeuvre);
+    const targetOeuvre = isTroncCommun
+      ? 'Sujet de Société Général'
+      : userOeuvreOverride || activeSubjectItem?.oeuvre || '';
+    const cacheKey = buildAtelierAnalysisCacheKey(cleanSujet, activeSubjectItem?.titre, targetOeuvre, effectiveLevel);
     if (aiReanalyzeTick === 0 && atelierAiAnalysisCache.has(cacheKey)) {
       const cached = atelierAiAnalysisCache.get(cacheKey)!;
       setInternalAiAnalysis(cached);
@@ -795,6 +827,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
             sujet: cleanSujet,
             titre: activeSubjectItem?.titre || '',
             oeuvre: targetOeuvre,
+            level: effectiveLevel,
           }),
         });
         const data = await res.json().catch(() => null);
@@ -802,8 +835,9 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
         if (res.ok && data?.success && data?.analysis) {
           const mergedResult: SubjectAnalysis = {
-            ...analyzeSubjectText(sujet, activeSubjectItem),
+            ...analyzeSubjectText(sujet, activeSubjectItem, isTroncCommun),
             ...data.analysis,
+            oeuvreProbable: isTroncCommun ? 'Sujet de Société Général' : data.analysis.oeuvreProbable,
             cleanSubject: cleanSujet,
             isAiAnalyzed: true,
           };
@@ -835,6 +869,8 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     isSubjectValidated,
     activeSubjectItem?.titre,
     activeSubjectItem?.oeuvre,
+    isTroncCommun,
+    effectiveLevel,
     userOeuvreOverride,
     shouldUseOverrideAnalysis,
     precomputedAiAnalysis,
@@ -895,10 +931,14 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   // Synchronisation dynamique dès que le sujet ou ses métadonnées changent
   useEffect(() => {
     setUserOeuvreOverride(null);
-    if (activeSubjectItem?.oeuvre && OEUVRES_DATA[activeSubjectItem.oeuvre]) {
+    if (isTroncCommun) {
+      setSelectedOeuvre('Sujet de Société Général');
+    } else if (activeSubjectItem?.oeuvre && OEUVRES_DATA[activeSubjectItem.oeuvre]) {
       setSelectedOeuvre(activeSubjectItem.oeuvre);
     } else if (subjectAnalysis.oeuvreProbable && OEUVRES_DATA[subjectAnalysis.oeuvreProbable]) {
       setSelectedOeuvre(subjectAnalysis.oeuvreProbable);
+    } else {
+      setSelectedOeuvre('Sujet de Société Général');
     }
 
     const planToSet: PlanType = (activeSubjectItem?.typePlanSuggere === 'Plan Simple' || initialPlanType === 'SIMPLE')
@@ -2402,7 +2442,8 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           : subjectAnalysis.optionAName || currentSimpleAvis
         : '';
 
-    const cacheKey = `${cleanSujet}||${selectedOeuvre}||${selectedPlan}||${selectedStance}||${step}||${draftText}`;
+    const reformulateOeuvre = isTroncCommun ? 'Sujet de Société Général' : selectedOeuvre;
+    const cacheKey = `${cleanSujet}||${effectiveLevel}||${reformulateOeuvre}||${selectedPlan}||${selectedStance}||${step}||${draftText}`;
     if (atelierReformulationCache.has(cacheKey)) {
       setIsLoadingReformulations(false);
       applyPair(atelierReformulationCache.get(cacheKey)!);
@@ -2424,7 +2465,8 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sujet: cleanSujet,
-          oeuvre: selectedOeuvre,
+          oeuvre: reformulateOeuvre,
+          level: effectiveLevel,
           planType: selectedPlan,
           step,
           draftText,
@@ -2487,7 +2529,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     showToast('Étape validée et transférée dans votre manuscrit !');
   };
 
-  const oeuvreActiveData = OEUVRES_DATA[selectedOeuvre] || OEUVRES_DATA['La Boîte à Merveilles'];
+  const oeuvreActiveData = OEUVRES_DATA[selectedOeuvre] || OEUVRES_DATA['Sujet de Société Général'];
 
   return (
     <div className="mb-6 bg-white border-2 border-rose-300 rounded-2xl text-slate-800 shadow-xl transition-all animate-fade-in font-sans">
@@ -2505,7 +2547,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 Atelier de Production Écrite
               </h2>
               <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-rose-200/80 text-rose-950 border border-rose-300">
-                1ère BAC Régional
+                {isTroncCommun ? 'Tronc Commun' : '1ère BAC Régional'}
               </span>
             </div>
             <p className="text-xs text-rose-900/80 font-medium">
@@ -2515,58 +2557,67 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Sélection de l'œuvre intégrale pour le sujet (menu personnalisé haute lisibilité) */}
-          <div ref={oeuvreDropdownRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setShowOeuvreDropdown((prev) => !prev)}
-              className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs shadow-2xs transition cursor-pointer"
-              aria-haspopup="listbox"
-              aria-expanded={showOeuvreDropdown}
-            >
+          {/* En Tronc Commun : on n'affiche pas les romans de 1ère Bac, uniquement Sujet de Société Général */}
+          {isTroncCommun ? (
+            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700">
               <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span className="font-semibold text-slate-700">Œuvre liée :</span>
-              <span className="font-bold text-blue-950">{selectedOeuvre}</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-slate-600 transition-transform ${
-                  showOeuvreDropdown ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {showOeuvreDropdown && (
-              <div
-                role="listbox"
-                className="absolute left-0 mt-1.5 min-w-full w-64 bg-white border-2 border-slate-300 rounded-xl shadow-2xl py-1.5 z-50"
+              <span className="font-semibold text-slate-900">Sujet de Société Général</span>
+            </div>
+          ) : (
+            <div ref={oeuvreDropdownRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowOeuvreDropdown((prev) => !prev)}
+                className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs shadow-2xs transition cursor-pointer"
+                aria-haspopup="listbox"
+                aria-expanded={showOeuvreDropdown}
               >
-                {Object.keys(OEUVRES_DATA).map((o) => {
-                  const isSelected = o === selectedOeuvre;
-                  return (
-                    <button
-                      key={o}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => {
-                        setSelectedOeuvre(o);
-                        setUserOeuvreOverride(o);
-                        setAiReanalyzeTick(0);
-                        setShowOeuvreDropdown(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer ${
-                        isSelected
-                          ? 'bg-blue-50 text-blue-950 font-bold'
-                          : 'bg-white text-slate-900 hover:bg-slate-100'
-                      }`}
-                    >
-                      <span>{o}</span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-blue-700 shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                {selectedOeuvre !== 'Sujet de Société Général' && (
+                  <span className="font-semibold text-slate-700">Œuvre liée :</span>
+                )}
+                <span className="font-bold text-blue-950">{selectedOeuvre}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-600 transition-transform ${
+                    showOeuvreDropdown ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showOeuvreDropdown && (
+                <div
+                  role="listbox"
+                  className="absolute right-0 sm:left-0 mt-1.5 min-w-full w-64 bg-white border-2 border-slate-300 rounded-xl shadow-2xl py-1.5 z-50"
+                >
+                  {Object.keys(OEUVRES_DATA).map((o) => {
+                    const isSelected = o === selectedOeuvre;
+                    return (
+                      <button
+                        key={o}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          setSelectedOeuvre(o);
+                          setUserOeuvreOverride(o);
+                          setAiReanalyzeTick(0);
+                          setShowOeuvreDropdown(false);
+                        }}
+                        className={`w-full text-left px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-50 text-blue-950 font-bold'
+                            : 'bg-white text-slate-900 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span>{o}</span>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-blue-700 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           <button
             type="button"
