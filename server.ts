@@ -1521,6 +1521,46 @@ function sanitizeAtelierAnalysisPayload(parsed: any) {
       .filter(Boolean);
   };
 
+  const sanitizeChoiceList = (arr: unknown, maxItems = 4, maxLen = 460) => {
+    if (!Array.isArray(arr)) return [];
+    const seen = new Set<string>();
+    return arr
+      .slice(0, maxItems)
+      .map((item: any, idx: number) => {
+        const label = sanitizeAtelierString(item?.label, 70) || `Choix ${idx + 1}`;
+        const text = sanitizeAtelierString(item?.text, maxLen);
+        if (!text || text.length < 8) return null;
+        const key = text.toLowerCase();
+        if (seen.has(key)) return null;
+        seen.add(key);
+        return { label, text };
+      })
+      .filter(Boolean);
+  };
+
+  const rawChoices = parsed?.aiChoices && typeof parsed.aiChoices === 'object' ? parsed.aiChoices : {};
+  const aiChoices = {
+    accroches: sanitizeChoiceList(rawChoices.accroches, 4, 460),
+    thesesDialectique: sanitizeChoiceList(rawChoices.thesesDialectique, 4, 460),
+    prisesDePositionSimple: sanitizeChoiceList(rawChoices.prisesDePositionSimple, 4, 420),
+    prisesDePositionSimpleAlt: sanitizeChoiceList(rawChoices.prisesDePositionSimpleAlt, 4, 420),
+    problematiquesDialectique: sanitizeChoiceList(rawChoices.problematiquesDialectique, 4, 340),
+    problematiquesSimple: sanitizeChoiceList(rawChoices.problematiquesSimple, 4, 340),
+    annoncesPlanDialectique: sanitizeChoiceList(rawChoices.annoncesPlanDialectique, 4, 420),
+    annoncesPlanSimple: sanitizeChoiceList(rawChoices.annoncesPlanSimple, 4, 420),
+    dev1ArgsDialectique: sanitizeChoiceList(rawChoices.dev1ArgsDialectique, 4, 380),
+    dev1ExpsDialectique: sanitizeChoiceList(rawChoices.dev1ExpsDialectique, 4, 460),
+    dev2ArgsDialectique: sanitizeChoiceList(rawChoices.dev2ArgsDialectique, 4, 380),
+    dev2ExpsDialectique: sanitizeChoiceList(rawChoices.dev2ExpsDialectique, 4, 460),
+    dev1ArgsSimple: sanitizeChoiceList(rawChoices.dev1ArgsSimple, 4, 380),
+    dev1ExpsSimple: sanitizeChoiceList(rawChoices.dev1ExpsSimple, 4, 460),
+    dev2ArgsSimple: sanitizeChoiceList(rawChoices.dev2ArgsSimple, 4, 380),
+    dev2ExpsSimple: sanitizeChoiceList(rawChoices.dev2ExpsSimple, 4, 460),
+    conclSynthesesDialectique: sanitizeChoiceList(rawChoices.conclSynthesesDialectique, 4, 440),
+    conclSynthesesSimple: sanitizeChoiceList(rawChoices.conclSynthesesSimple, 4, 440),
+    conclOuvertures: sanitizeChoiceList(rawChoices.conclOuvertures, 4, 360),
+  };
+
   const ensureEnEffet = (s: string) => {
     const clean = sanitizeAtelierString(s, 420);
     if (!clean) return '';
@@ -1565,27 +1605,50 @@ function sanitizeAtelierAnalysisPayload(parsed: any) {
     exemplesAxe2: sanitizeExamples(parsed.exemplesAxe2, 'antithese'),
     modelArgsAxe1: sanitizeModelArgs(parsed.modelArgsAxe1, 'axe1'),
     modelArgsAxe2: sanitizeModelArgs(parsed.modelArgsAxe2, 'axe2'),
+    modelArgsAxe1Simple: sanitizeModelArgs(parsed.modelArgsAxe1Simple, 'axe1-simple'),
+    modelArgsAxe2Simple: sanitizeModelArgs(parsed.modelArgsAxe2Simple, 'axe2-simple'),
+    aiChoices,
   };
 }
 
-const ATELIER_ANALYSIS_SYSTEM_INSTRUCTION = `Tu es un professeur agrégé de français spécialiste de l'Examen Régional de 1ère Année Baccalauréat au Maroc (œuvres au programme : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
-Ta mission : analyser avec une fidélité absolue le sujet exact fourni par l'enseignant ou le candidat, et produire un objet JSON strict pour alimenter l'Atelier de Production Écrite.
+const ATELIER_CHOICE_ARRAY_SCHEMA = {
+  type: Type.ARRAY,
+  items: {
+    type: Type.OBJECT,
+    properties: {
+      label: { type: Type.STRING },
+      text: { type: Type.STRING },
+    },
+    required: ['label', 'text'],
+  },
+};
 
-RÈGLES PÉDAGOGIQUES STRICTES :
-1. FIDÉLITÉ 100% AU SUJET : Ne dévie JAMAIS vers un autre thème (par exemple, ne parle jamais d'autorité parentale si le sujet parle de la dignité face à la ruine ou au travail).
-2. LANGUE FRANÇAISE CLAIRE & NATURELLE (niveau 1ère Bac) : phrases fluides, simples, élégantes, jamais pompeuses ni artificielles.
-3. GRAMMAIRE DES CLAUSES (TRÈS IMPORTANT car elles seront insérées dans des patrons de phrases) :
-   - themeName : groupe nominal avec article minuscule en début de phrase (ex: "la préservation de la dignité et de l'honneur face aux difficultés matérielles").
-   - these1 et these2 : propositions complètes commençant par une minuscule (sauf nom propre), SANS connecteur ("Certains pensent que", "En revanche", etc.) et SANS point final (ex: "il faut préserver sa dignité et son honneur même face à la pauvreté").
-   - these1Explication et these2Explication : phrases complètes commençant par "En effet, " et se terminant par un point.
-   - questionCentrale, questionSimple, questionSimpleAlt : questions directes commençant par une minuscule et SANS point d'interrogation final (ex: "faut-il préserver sa dignité à tout prix ou privilégier d'abord les besoins matériels").
-   - syntheseDialectique et conclusionFerme / conclusionFermeAlt : propositions commençant par une minuscule, SANS point final, prêtes à suivre "que ...".
-   - ouvertureDialectique : question d'ouverture complète commençant par une minuscule et se terminant par "?".
-4. EXEMPLES LITTÉRAIRES PRÉCIS :
-   - Si le sujet porte sur une des 3 œuvres, TOUS les exemples de exemplesAxe1 et exemplesAxe2 doivent venir EXCLUSIVEMENT de cette œuvre précise (personnages, scènes et détails réels et fidèles au roman/pièce, JAMAIS inventés).
-   - Si le sujet est un "Sujet de Société Général", propose des exemples concrets et réalistes de la vie quotidienne.
-   - Les exemples de exemplesAxe1 doivent illustrer these1 ; ceux de exemplesAxe2 doivent illustrer these2 (et être différents de ceux de l'Axe 1).
-5. Réponds UNIQUEMENT en JSON valide respectant exactement les clés demandées.`;
+const ATELIER_ANALYSIS_SYSTEM_INSTRUCTION = `Tu es un professeur de français très expérimenté préparant des élèves de 1ère Année Baccalauréat au Maroc à l'Examen Régional (œuvres au programme : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
+Ta mission : analyser le sujet exact donné et rédiger INTÉGRALEMENT en français naturel, simple, clair et cohérent toutes les propositions de l'Atelier de Production (sans jamais recourir à des phrases génériques ou hors sujet).
+
+RÈGLES PÉDAGOGIQUES ABSOLUES :
+1. FIDÉLITÉ TOTALE AU SUJET : chaque phrase doit parler concrètement du sujet exact demandé (jamais de phrases passe-partout ni de dérive vers un autre thème).
+2. LANGAGE SIMPLE, CLAIR & NATUREL (niveau bon élève de 1ère Bac) : phrases courtes ou moyennes, vocabulaire accessible et juste, grammaire irréprochable, zéro style pompeux ou artificiel, zéro doublon de syntaxe (ne jamais écrire par exemple « je soutiens que je suis d'accord »).
+3. COHÉRENCE STRICTE DES PLANS :
+   - En PLAN DIALECTIQUE : l'Axe 1 défend la Thèse 1 (premier point de vue) et l'Axe 2 présente l'Antithèse (second point de vue / limites). La conclusion propose une synthèse équilibrée.
+   - En PLAN SIMPLE : la prise de position choisit clairement un seul camp, l'Axe 1 développe un 1er argument en faveur de ce camp, et l'Axe 2 développe un 2ème argument DIFFÉRENT mais en faveur du MÊME camp (JAMAIS de contre-argument dans l'Axe 2 du Plan Simple !). La conclusion confirme fermement ce camp.
+4. FORMAT EXACT DES CHOIX DANS "aiChoices" (4 objets { label, text } variés et distincts par liste, label court de 2 à 4 mots) :
+   - accroches : 4 phrases complètes (majuscule, point final) amenant naturellement le sujet exact (et reliées à l'œuvre si le sujet concerne une œuvre).
+   - thesesDialectique : 4 phrases complètes présentant clairement les deux avis opposés du sujet exact.
+   - prisesDePositionSimple : 4 phrases complètes exprimant clairement l'avis personnel de l'élève pour le Plan Simple (ex: "Pour ma part, je pense que...", "À mon avis, ...").
+   - prisesDePositionSimpleAlt : 3 phrases complètes pour l'avis opposé si hasDualOptions=true (sinon tableau vide).
+   - problematiquesDialectique : 4 questions complètes se terminant par "?", ancrées précisément sur le débat du sujet.
+   - problematiquesSimple : 4 questions complètes se terminant par "?", adaptées au Plan Simple et au sujet exact.
+   - annoncesPlanDialectique : 4 annonces du plan complètes mentionnant concrètement les deux axes du sujet.
+   - annoncesPlanSimple : 4 annonces du plan complètes mentionnant concrètement les deux arguments du sujet.
+   - dev1ArgsDialectique, dev2ArgsDialectique, dev1ArgsSimple, dev2ArgsSimple : 4 formulations d'arguments prêtes à suivre directement une amorce comme "En premier lieu, " ou "Cependant, " (commencent par une minuscule sauf nom propre, se terminent par ".", SANS connecteur d'amorce comme "En premier lieu", "Cependant" ou "D'une part" au début).
+   - dev1ExpsDialectique, dev2ExpsDialectique, dev1ExpsSimple, dev2ExpsSimple : 4 phrases d'explication complètes et concrètes (commençant par "En effet, ", "Autrement dit, ", "Cela s'explique par le fait que ", etc., avec point final).
+   - conclSynthesesDialectique, conclSynthesesSimple : 4 formulations de synthèse / avis personnel prêtes à suivre un connecteur de conclusion comme "En conclusion, " ou "En définitive, " (commencent par une minuscule sauf nom propre, se terminent par ".", SANS "En conclusion," au début).
+   - conclOuvertures : 4 questions d'ouverture complètes se terminant par "?", en lien direct avec le sujet exact.
+5. EXEMPLES PRÉCIS ET VRAIS :
+   - Si le sujet porte sur une des 3 œuvres au programme, tous les exemples (exemplesAxe1, exemplesAxe2 et exempleAssocie des modelArgs) doivent venir EXCLUSIVEMENT de cette œuvre (scènes et personnages réels, jamais inventés).
+   - Si le sujet est un "Sujet de Société Général", donne des exemples concrets et réalistes de la vie quotidienne au Maroc ou dans la société actuelle.
+6. Réponds UNIQUEMENT en JSON valide respectant strictement le schéma demandé.`;
 
 const ATELIER_GEMINI_SCHEMA = {
   type: Type.OBJECT,
@@ -1672,6 +1735,76 @@ const ATELIER_GEMINI_SCHEMA = {
         required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
       },
     },
+    modelArgsAxe1Simple: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          titreCourt: { type: Type.STRING },
+          argumentClair: { type: Type.STRING },
+          explicationSimple: { type: Type.STRING },
+          exempleAssocie: { type: Type.STRING },
+        },
+        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
+      },
+    },
+    modelArgsAxe2Simple: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          titreCourt: { type: Type.STRING },
+          argumentClair: { type: Type.STRING },
+          explicationSimple: { type: Type.STRING },
+          exempleAssocie: { type: Type.STRING },
+        },
+        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
+      },
+    },
+    aiChoices: {
+      type: Type.OBJECT,
+      properties: {
+        accroches: ATELIER_CHOICE_ARRAY_SCHEMA,
+        thesesDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
+        prisesDePositionSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
+        prisesDePositionSimpleAlt: ATELIER_CHOICE_ARRAY_SCHEMA,
+        problematiquesDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
+        problematiquesSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
+        annoncesPlanDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
+        annoncesPlanSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
+        dev1ArgsDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
+        dev1ExpsDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
+        dev2ArgsDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
+        dev2ExpsDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
+        dev1ArgsSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
+        dev1ExpsSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
+        dev2ArgsSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
+        dev2ExpsSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
+        conclSynthesesDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
+        conclSynthesesSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
+        conclOuvertures: ATELIER_CHOICE_ARRAY_SCHEMA,
+      },
+      required: [
+        'accroches',
+        'thesesDialectique',
+        'prisesDePositionSimple',
+        'problematiquesDialectique',
+        'problematiquesSimple',
+        'annoncesPlanDialectique',
+        'annoncesPlanSimple',
+        'dev1ArgsDialectique',
+        'dev1ExpsDialectique',
+        'dev2ArgsDialectique',
+        'dev2ExpsDialectique',
+        'dev1ArgsSimple',
+        'dev1ExpsSimple',
+        'dev2ArgsSimple',
+        'dev2ExpsSimple',
+        'conclSynthesesDialectique',
+        'conclSynthesesSimple',
+        'conclOuvertures',
+      ],
+    },
   },
   required: [
     'themeName',
@@ -1697,6 +1830,9 @@ const ATELIER_GEMINI_SCHEMA = {
     'exemplesAxe2',
     'modelArgsAxe1',
     'modelArgsAxe2',
+    'modelArgsAxe1Simple',
+    'modelArgsAxe2Simple',
+    'aiChoices',
   ],
 };
 
@@ -1713,7 +1849,10 @@ app.post('/api/analyze-atelier-subject', async (req, res) => {
   }
 
   const boundedSujet = rawSujet.slice(0, 4000);
-  const userPrompt = `Analyse ce sujet d'examen régional de 1ère Bac et génère le JSON complet avec toutes les clés demandées (themeName, oeuvreProbable parmi "La Boîte à Merveilles" | "Antigone" | "Le Dernier Jour d’un Condamné" | "Sujet de Société Général", these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt, exemplesAxe1 [2 objets], exemplesAxe2 [2 objets], modelArgsAxe1 [2 objets], modelArgsAxe2 [2 objets]).
+  const userPrompt = `Analyse ce sujet d'examen régional de 1ère Bac et rédige intégralement en français simple, clair et naturel le JSON complet contenant :
+- Métadonnées et clauses : themeName, oeuvreProbable (parmi "La Boîte à Merveilles" | "Antigone" | "Le Dernier Jour d’un Condamné" | "Sujet de Société Général"), these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt.
+- Exemples et modèles : exemplesAxe1 (3 objets), exemplesAxe2 (3 objets différents), modelArgsAxe1 (2 objets pour Thèse), modelArgsAxe2 (2 objets pour Antithèse), modelArgsAxe1Simple (2 objets pour 1er argument du Plan Simple), modelArgsAxe2Simple (2 objets pour 2ème argument du Plan Simple dans le MÊME sens que la thèse).
+- aiChoices (4 objets { "label": "...", "text": "..." } entièrement rédigés et 100% fidèles au sujet exact pour chaque clé) : accroches, thesesDialectique, prisesDePositionSimple, prisesDePositionSimpleAlt, problematiquesDialectique, problematiquesSimple, annoncesPlanDialectique, annoncesPlanSimple, dev1ArgsDialectique, dev1ExpsDialectique, dev2ArgsDialectique, dev2ExpsDialectique, dev1ArgsSimple, dev1ExpsSimple, dev2ArgsSimple, dev2ExpsSimple, conclSynthesesDialectique, conclSynthesesSimple, conclOuvertures.
 
 ${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${rawOeuvre ? `Œuvre indiquée : ${rawOeuvre}\n` : ''}Sujet complet :
 """${boundedSujet}"""`;
@@ -1728,7 +1867,7 @@ ${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${rawOeuvre ? `Œuvre indiqu
       const completion = await openAIClient.chat.completions.create({
         model: openaiModel,
         response_format: { type: 'json_object' },
-        temperature: 0.25,
+        temperature: 0.3,
         messages: [
           { role: 'system', content: ATELIER_ANALYSIS_SYSTEM_INSTRUCTION },
           { role: 'user', content: userPrompt },
@@ -1782,7 +1921,154 @@ ${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${rawOeuvre ? `Œuvre indiqu
 
   return res.status(502).json({
     success: false,
-    error: `L’analyse intelligente du sujet n’a pas pu aboutir (${errors[0] || 'erreur temporaire'}). Veuillez réessayer.`,
+    error: `L’analyse du sujet n’a pas pu aboutir (${errors[0] || 'erreur temporaire'}). Veuillez réessayer.`,
+  });
+});
+
+// =========================================================================
+// REFORMULATION SUR MESURE D'UNE ÉTAPE DE L'ATELIER (6 VARIANTES NATURELLES)
+// =========================================================================
+const REFORMULATE_STEP_SYSTEM_INSTRUCTION = `Tu es un professeur de français spécialiste de l'Examen Régional de 1ère Année Baccalauréat au Maroc.
+Ta mission : rédiger 6 variantes complètes, fluides, cohérentes et variées (regroupées en 3 paires) pour l'étape demandée de la production écrite, en langage simple, clair et naturel de niveau bon élève de 1ère Bac.
+
+RÈGLES STRICTES :
+1. FIDÉLITÉ ABSOLUE AU SUJET ET AU BROUILLON DE L'ÉLÈVE : si l'élève a déjà saisi un brouillon, respecte ses idées principales tout en rendant la rédaction fluide, correcte et parfaitement cohérente avec le sujet exact et le plan choisi. Si le brouillon est vide ou incomplet, rédige directement 6 paragraphes complets adaptés au sujet exact.
+2. LANGAGE SIMPLE ET CLAIR : phrases naturelles, lisibles, bien liées par des connecteurs logiques justes, sans jargon universitaire ni lourdeur.
+3. RESPECT DU PLAN :
+   - INTRO (Plan Dialectique) : accroche liée au sujet + présentation fluide des deux avis + question problématique + annonce claire du plan.
+   - INTRO (Plan Simple) : accroche liée au sujet + prise de position claire et assumée + question problématique + annonce des deux arguments.
+   - DEV_AXE1 : un paragraphe structuré (connecteur d'amorce + 1er argument clair + explication concrète + exemple précis tiré de l'œuvre indiquée ou de la vie quotidienne si sujet général).
+   - DEV_AXE2 (Plan Dialectique) : paragraphe de contre-argumentation / nuance (connecteur d'opposition + contre-argument clair + explication + exemple précis différent).
+   - DEV_AXE2 (Plan Simple) : paragraphe du 2ème argument en faveur de la MÊME thèse (connecteur d'addition comme "De plus," / "En outre," + 2ème argument + explication + exemple précis différent).
+   - CONCL (Plan Dialectique) : connecteur de conclusion + synthèse équilibrée + avis personnel mesuré + question d'ouverture pertinente.
+   - CONCL (Plan Simple) : connecteur de conclusion + confirmation ferme du point de vue + question d'ouverture pertinente.
+4. Chaque paire doit offrir deux approches nettement distinctes (par exemple : simple et directe vs fluide et soignée). Les 6 variantes doivent toutes être différentes.
+5. Retourne UNIQUEMENT un objet JSON strict : { "pairs": [ { "titleA": "...", "descA": "...", "textA": "...", "titleB": "...", "descB": "...", "textB": "..." }, ... ] } contenant exactement 3 paires.`;
+
+const REFORMULATE_STEP_GEMINI_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    pairs: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          titleA: { type: Type.STRING },
+          descA: { type: Type.STRING },
+          textA: { type: Type.STRING },
+          titleB: { type: Type.STRING },
+          descB: { type: Type.STRING },
+          textB: { type: Type.STRING },
+        },
+        required: ['titleA', 'descA', 'textA', 'titleB', 'descB', 'textB'],
+      },
+    },
+  },
+  required: ['pairs'],
+};
+
+function sanitizeReformulationPairs(parsed: any) {
+  if (!parsed || !Array.isArray(parsed.pairs)) return null;
+  const pairs = parsed.pairs
+    .slice(0, 3)
+    .map((p: any, idx: number) => {
+      const textA = sanitizeAtelierString(p?.textA, 1400);
+      const textB = sanitizeAtelierString(p?.textB, 1400);
+      if (!textA || !textB) return null;
+      return {
+        titleA: sanitizeAtelierString(p?.titleA, 120) || `Variante ${idx * 2 + 1} : Claire & Directe`,
+        descA: sanitizeAtelierString(p?.descA, 200) || 'Formulation simple, naturelle et fidèle au sujet.',
+        textA,
+        titleB: sanitizeAtelierString(p?.titleB, 120) || `Variante ${idx * 2 + 2} : Fluide & Structurée`,
+        descB: sanitizeAtelierString(p?.descB, 200) || 'Enchaînement soigné de niveau 1ère Bac.',
+        textB,
+      };
+    })
+    .filter(Boolean);
+  return pairs.length > 0 ? pairs : null;
+}
+
+app.post('/api/reformulate-atelier-step', async (req, res) => {
+  const rawSujet = typeof req.body?.sujet === 'string' ? req.body.sujet.trim().slice(0, 4000) : '';
+  const rawOeuvre = typeof req.body?.oeuvre === 'string' ? req.body.oeuvre.trim().slice(0, 120) : 'Sujet de Société Général';
+  const planType = req.body?.planType === 'SIMPLE' ? 'SIMPLE' : 'DIALECTIQUE';
+  const allowedSteps = new Set(['INTRO', 'DEV_AXE1', 'DEV_AXE2', 'CONCL']);
+  const step = typeof req.body?.step === 'string' && allowedSteps.has(req.body.step) ? req.body.step : '';
+  const draftText = typeof req.body?.draftText === 'string' ? req.body.draftText.trim().slice(0, 2500) : '';
+  const stanceLabel = typeof req.body?.stanceLabel === 'string' ? req.body.stanceLabel.trim().slice(0, 200) : '';
+
+  if (rawSujet.length < 10 || !step) {
+    return res.status(400).json({
+      success: false,
+      error: 'Paramètres insuffisants pour générer les reformulations.',
+    });
+  }
+
+  const userPrompt = `Étape à rédiger : ${step}
+Plan choisi : ${planType === 'SIMPLE' ? 'Plan Simple (un seul avis défendu avec 2 arguments convergents)' : 'Plan Dialectique (Thèse puis Antithèse puis Synthèse)'}
+Œuvre de référence : ${rawOeuvre}
+${stanceLabel ? `Position choisie par l'élève : ${stanceLabel}\n` : ''}Sujet exact :
+"""${rawSujet}"""
+${draftText ? `\nBrouillon actuel de l'élève pour cette étape :\n"""${draftText}"""` : '\n(L’élève n’a pas encore rédigé de brouillon : propose 6 rédactions complètes et naturelles adaptées au sujet exact.)'}
+
+Génère exactement 3 paires (6 variantes complètes, simples, claires et parfaitement cohérentes) au format JSON { "pairs": [...] }.`;
+
+  const errors: string[] = [];
+
+  const openAIClient = getOpenAIClient();
+  if (openAIClient) {
+    try {
+      const openaiModel = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+      const completion = await openAIClient.chat.completions.create({
+        model: openaiModel,
+        response_format: { type: 'json_object' },
+        temperature: 0.45,
+        messages: [
+          { role: 'system', content: REFORMULATE_STEP_SYSTEM_INSTRUCTION },
+          { role: 'user', content: userPrompt },
+        ],
+      });
+      const content = completion.choices[0]?.message?.content || '';
+      const parsed = JSON.parse(content);
+      const pairs = sanitizeReformulationPairs(parsed);
+      if (pairs) {
+        return res.json({ success: true, pairs });
+      }
+      errors.push('Reformulations incomplètes.');
+    } catch (err: any) {
+      console.error('[Atelier Reformulation OpenAI Erreur]', err?.message || err);
+      errors.push(err?.message || 'Erreur OpenAI');
+    }
+  }
+
+  if (gemini) {
+    try {
+      const response = await gemini.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: userPrompt,
+        config: {
+          systemInstruction: REFORMULATE_STEP_SYSTEM_INSTRUCTION,
+          responseMimeType: 'application/json',
+          responseSchema: REFORMULATE_STEP_GEMINI_SCHEMA,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      const rawText = (response.text ?? '').trim();
+      const parsed = JSON.parse(rawText);
+      const pairs = sanitizeReformulationPairs(parsed);
+      if (pairs) {
+        return res.json({ success: true, pairs });
+      }
+      errors.push('Reformulations incomplètes.');
+    } catch (err: any) {
+      console.error('[Atelier Reformulation Gemini Erreur]', err?.message || err);
+      errors.push(err?.message || 'Erreur Gemini');
+    }
+  }
+
+  return res.status(502).json({
+    success: false,
+    error: `Impossible de générer les propositions pour le moment (${errors[0] || 'erreur temporaire'}). Veuillez réessayer.`,
   });
 });
 
