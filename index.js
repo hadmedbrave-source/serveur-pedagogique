@@ -1127,7 +1127,7 @@ function sanitizeAtelierString(val, maxLen = 600) {
   return val.replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
-function sanitizeAtelierAnalysisPayload(parsed) {
+function sanitizeAtelierAnalysisPayload(parsed, forcedOeuvre = '') {
   if (!parsed || typeof parsed !== 'object') return null;
   const themeName = sanitizeAtelierString(parsed.themeName, 220);
   const these1 = sanitizeAtelierString(parsed.these1, 350);
@@ -1185,7 +1185,7 @@ function sanitizeAtelierAnalysisPayload(parsed) {
       .filter(Boolean);
   };
 
-  const sanitizeChoiceList = (arr, maxItems = 4, maxLen = 460) => {
+  const sanitizeChoiceList = (arr, maxItems = 8, maxLen = 480) => {
     if (!Array.isArray(arr)) return [];
     const seen = new Set();
     return arr
@@ -1202,27 +1202,35 @@ function sanitizeAtelierAnalysisPayload(parsed) {
       .filter(Boolean);
   };
 
+  const hasConfrontationStructure = (text) => {
+    const t = (text || '').toLowerCase();
+    return /(d['’]autres|en revanche|au contraire|tandis qu|alors qu|d['’]un autre c[ôo]t[ée]|pour les autres|les seconds|bien qu|quoiqu|cependant|pourtant|toutefois|néanmoins|mais |contrairement|d['’]une part.*d['’]autre part|divise|oppose|partage les avis)/i.test(t);
+  };
+
   const rawChoices = parsed?.aiChoices && typeof parsed.aiChoices === 'object' ? parsed.aiChoices : {};
+  const rawThesesDial = sanitizeChoiceList(rawChoices.thesesDialectique, 8, 520);
+  const validConfrontations = rawThesesDial.filter((item) => hasConfrontationStructure(item.text));
+
   const aiChoices = {
-    accroches: sanitizeChoiceList(rawChoices.accroches, 4, 460),
-    thesesDialectique: sanitizeChoiceList(rawChoices.thesesDialectique, 4, 460),
-    prisesDePositionSimple: sanitizeChoiceList(rawChoices.prisesDePositionSimple, 4, 420),
-    prisesDePositionSimpleAlt: sanitizeChoiceList(rawChoices.prisesDePositionSimpleAlt, 4, 420),
-    problematiquesDialectique: sanitizeChoiceList(rawChoices.problematiquesDialectique, 4, 340),
-    problematiquesSimple: sanitizeChoiceList(rawChoices.problematiquesSimple, 4, 340),
-    annoncesPlanDialectique: sanitizeChoiceList(rawChoices.annoncesPlanDialectique, 4, 420),
-    annoncesPlanSimple: sanitizeChoiceList(rawChoices.annoncesPlanSimple, 4, 420),
-    dev1ArgsDialectique: sanitizeChoiceList(rawChoices.dev1ArgsDialectique, 4, 380),
-    dev1ExpsDialectique: sanitizeChoiceList(rawChoices.dev1ExpsDialectique, 4, 460),
-    dev2ArgsDialectique: sanitizeChoiceList(rawChoices.dev2ArgsDialectique, 4, 380),
-    dev2ExpsDialectique: sanitizeChoiceList(rawChoices.dev2ExpsDialectique, 4, 460),
-    dev1ArgsSimple: sanitizeChoiceList(rawChoices.dev1ArgsSimple, 4, 380),
-    dev1ExpsSimple: sanitizeChoiceList(rawChoices.dev1ExpsSimple, 4, 460),
-    dev2ArgsSimple: sanitizeChoiceList(rawChoices.dev2ArgsSimple, 4, 380),
-    dev2ExpsSimple: sanitizeChoiceList(rawChoices.dev2ExpsSimple, 4, 460),
-    conclSynthesesDialectique: sanitizeChoiceList(rawChoices.conclSynthesesDialectique, 4, 440),
-    conclSynthesesSimple: sanitizeChoiceList(rawChoices.conclSynthesesSimple, 4, 440),
-    conclOuvertures: sanitizeChoiceList(rawChoices.conclOuvertures, 4, 360),
+    accroches: sanitizeChoiceList(rawChoices.accroches, 8, 520),
+    thesesDialectique: validConfrontations.length >= 3 ? validConfrontations : rawThesesDial,
+    prisesDePositionSimple: sanitizeChoiceList(rawChoices.prisesDePositionSimple, 8, 440),
+    prisesDePositionSimpleAlt: sanitizeChoiceList(rawChoices.prisesDePositionSimpleAlt, 8, 440),
+    problematiquesDialectique: sanitizeChoiceList(rawChoices.problematiquesDialectique, 8, 360),
+    problematiquesSimple: sanitizeChoiceList(rawChoices.problematiquesSimple, 8, 360),
+    annoncesPlanDialectique: sanitizeChoiceList(rawChoices.annoncesPlanDialectique, 8, 460),
+    annoncesPlanSimple: sanitizeChoiceList(rawChoices.annoncesPlanSimple, 8, 460),
+    dev1ArgsDialectique: sanitizeChoiceList(rawChoices.dev1ArgsDialectique, 8, 400),
+    dev1ExpsDialectique: sanitizeChoiceList(rawChoices.dev1ExpsDialectique, 8, 480),
+    dev2ArgsDialectique: sanitizeChoiceList(rawChoices.dev2ArgsDialectique, 8, 400),
+    dev2ExpsDialectique: sanitizeChoiceList(rawChoices.dev2ExpsDialectique, 8, 480),
+    dev1ArgsSimple: sanitizeChoiceList(rawChoices.dev1ArgsSimple, 8, 400),
+    dev1ExpsSimple: sanitizeChoiceList(rawChoices.dev1ExpsSimple, 8, 480),
+    dev2ArgsSimple: sanitizeChoiceList(rawChoices.dev2ArgsSimple, 8, 400),
+    dev2ExpsSimple: sanitizeChoiceList(rawChoices.dev2ExpsSimple, 8, 480),
+    conclSynthesesDialectique: sanitizeChoiceList(rawChoices.conclSynthesesDialectique, 8, 460),
+    conclSynthesesSimple: sanitizeChoiceList(rawChoices.conclSynthesesSimple, 8, 460),
+    conclOuvertures: sanitizeChoiceList(rawChoices.conclOuvertures, 8, 380),
   };
 
   const ensureEnEffet = (s) => {
@@ -1242,7 +1250,7 @@ function sanitizeAtelierAnalysisPayload(parsed) {
 
   return {
     themeName,
-    oeuvreProbable: normalizeAtelierOeuvre(parsed.oeuvreProbable),
+    oeuvreProbable: forcedOeuvre ? normalizeAtelierOeuvre(forcedOeuvre) : normalizeAtelierOeuvre(parsed.oeuvreProbable),
     these1,
     these1Explication: ensureEnEffet(parsed.these1Explication || ''),
     these2,
@@ -1277,7 +1285,20 @@ function sanitizeAtelierAnalysisPayload(parsed) {
   };
 }
 
-const ATELIER_CHOICE_ARRAY_SCHEMA = {
+const ATELIER_CHOICE_ARRAY_6_SCHEMA = {
+  type: Type.ARRAY,
+  minItems: 6,
+  items: {
+    type: Type.OBJECT,
+    properties: {
+      label: { type: Type.STRING },
+      text: { type: Type.STRING },
+    },
+    required: ['label', 'text'],
+  },
+};
+
+const ATELIER_CHOICE_ARRAY_OPT_SCHEMA = {
   type: Type.ARRAY,
   items: {
     type: Type.OBJECT,
@@ -1289,34 +1310,65 @@ const ATELIER_CHOICE_ARRAY_SCHEMA = {
   },
 };
 
-const ATELIER_ANALYSIS_SYSTEM_INSTRUCTION = `Tu es un professeur de français très expérimenté préparant des élèves de 1ère Année Baccalauréat au Maroc à l'Examen Régional (œuvres au programme : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
-Ta mission : analyser le sujet exact donné et rédiger INTÉGRALEMENT en français naturel, simple, clair et cohérent toutes les propositions de l'Atelier de Production (sans jamais recourir à des phrases génériques ou hors sujet).
+const ATELIER_PART1_SYSTEM_INSTRUCTION = `Tu es un professeur de français très expérimenté préparant des élèves de 1ère Année Baccalauréat au Maroc à l'Examen Régional (œuvres au programme : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
+Ta mission : analyser le sujet exact et rédiger en français simple, clair, naturel et irréprochable l'analyse de base ainsi que TOUTES les propositions d'INTRODUCTION et de CONCLUSION (EXACTEMENT 6 choix distincts par catégorie, jamais moins de 6 !).
 
-RÈGLES PÉDAGOGIQUES ABSOLUES :
-1. FIDÉLITÉ TOTALE AU SUJET : chaque phrase doit parler concrètement du sujet exact demandé (jamais de phrases passe-partout ni de dérive vers un autre thème).
-2. LANGAGE SIMPLE, CLAIR & NATUREL (niveau bon élève de 1ère Bac) : phrases courtes ou moyennes, vocabulaire accessible et juste, grammaire irréprochable, zéro style pompeux ou artificiel, zéro doublon de syntaxe (ne jamais écrire par exemple « je soutiens que je suis d'accord »).
-3. COHÉRENCE STRICTE DES PLANS :
-   - En PLAN DIALECTIQUE : l'Axe 1 défend la Thèse 1 (premier point de vue) et l'Axe 2 présente l'Antithèse (second point de vue / limites). La conclusion propose une synthèse équilibrée.
-   - En PLAN SIMPLE : la prise de position choisit clairement un seul camp, l'Axe 1 développe un 1er argument en faveur de ce camp, et l'Axe 2 développe un 2ème argument DIFFÉRENT mais en faveur du MÊME camp (JAMAIS de contre-argument dans l'Axe 2 du Plan Simple !). La conclusion confirme fermement ce camp.
-4. FORMAT EXACT DES CHOIX DANS "aiChoices" (4 objets { label, text } variés et distincts par liste, label court de 2 à 4 mots) :
-   - accroches : 4 phrases complètes (majuscule, point final) amenant naturellement le sujet exact (et reliées à l'œuvre si le sujet concerne une œuvre).
-   - thesesDialectique : 4 phrases complètes présentant clairement les deux avis opposés du sujet exact.
-   - prisesDePositionSimple : 4 phrases complètes exprimant clairement l'avis personnel de l'élève pour le Plan Simple (ex: "Pour ma part, je pense que...", "À mon avis, ...").
-   - prisesDePositionSimpleAlt : 3 phrases complètes pour l'avis opposé si hasDualOptions=true (sinon tableau vide).
-   - problematiquesDialectique : 4 questions complètes se terminant par "?", ancrées précisément sur le débat du sujet.
-   - problematiquesSimple : 4 questions complètes se terminant par "?", adaptées au Plan Simple et au sujet exact.
-   - annoncesPlanDialectique : 4 annonces du plan complètes mentionnant concrètement les deux axes du sujet.
-   - annoncesPlanSimple : 4 annonces du plan complètes mentionnant concrètement les deux arguments du sujet.
-   - dev1ArgsDialectique, dev2ArgsDialectique, dev1ArgsSimple, dev2ArgsSimple : 4 formulations d'arguments prêtes à suivre directement une amorce comme "En premier lieu, " ou "Cependant, " (commencent par une minuscule sauf nom propre, se terminent par ".", SANS connecteur d'amorce comme "En premier lieu", "Cependant" ou "D'une part" au début).
-   - dev1ExpsDialectique, dev2ExpsDialectique, dev1ExpsSimple, dev2ExpsSimple : 4 phrases d'explication complètes et concrètes (commençant par "En effet, ", "Autrement dit, ", "Cela s'explique par le fait que ", etc., avec point final).
-   - conclSynthesesDialectique, conclSynthesesSimple : 4 formulations de synthèse / avis personnel prêtes à suivre un connecteur de conclusion comme "En conclusion, " ou "En définitive, " (commencent par une minuscule sauf nom propre, se terminent par ".", SANS "En conclusion," au début).
-   - conclOuvertures : 4 questions d'ouverture complètes se terminant par "?", en lien direct avec le sujet exact.
-5. EXEMPLES PRÉCIS ET VRAIS :
-   - Si le sujet porte sur une des 3 œuvres au programme, tous les exemples (exemplesAxe1, exemplesAxe2 et exempleAssocie des modelArgs) doivent venir EXCLUSIVEMENT de cette œuvre (scènes et personnages réels, jamais inventés).
-   - Si le sujet est un "Sujet de Société Général", donne des exemples concrets et réalistes de la vie quotidienne au Maroc ou dans la société actuelle.
-6. Réponds UNIQUEMENT en JSON valide respectant strictement le schéma demandé.`;
+RÈGLES PÉDAGOGIQUES IMPÉRATIVES (TOUTE VIOLATION REND LA RÉPONSE INVALIDE) :
+1. QUANTITÉ STRICTE = 6 CHOIX MINIMUM PAR LISTE :
+   Chaque tableau dans "introConclChoices" DOIT contenir EXACTEMENT 6 objets { "label": "Titre court 2-4 mots", "text": "..." } variés et distincts (seul "prisesDePositionSimpleAlt" peut être vide si hasDualOptions=false, sinon 6 objets aussi).
+2. ACCROCHES / SUJET AMENÉ ("accroches" = 6 choix) :
+   - Une accroche amène progressivement le thème du sujet (1 à 2 phrases complètes, naturelles et bien construites, pas une simple définition sèche).
+   - SI le sujet est lié à une des 3 œuvres au programme (ou si une œuvre est indiquée), AU MOINS 5 DES 6 ACCROCHES DOIVENT CITER EXPLICITEMENT LE TITRE DE L'ŒUVRE (et/ou l'auteur ou un épisode/personnage réel de cette œuvre) pour créer un lien direct entre l'œuvre et le thème du sujet !
+     Exemples de styles variés :
+     • « Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui, comme dans la vie de tous les jours, ... »
+     • « En lisant Antigone de Jean Anouilh, le lecteur est vite marqué par ... »
+     • « À travers les épreuves vécues par les personnages de ..., l'auteur nous amène à réfléchir sur ... »
+   - SI c'est un "Sujet de Société Général", les 6 accroches partent d'un constat concret de la société actuelle ou de la vie quotidienne.
+3. CONFRONTATION DES THÈSES ("thesesDialectique" = 6 choix) :
+   - INTERDICTION ABSOLUE de ne présenter qu'un seul avis dans un choix !
+   - CHAQUE choix (sur les 6) DOIT être une PHRASE COMPLÈTE DE CONFRONTATION qui oppose LES DEUX AVIS À LA FOIS dans la même phrase avec 6 structures d'opposition différentes :
+     1) « Si certains pensent que [avis 1], d'autres estiment au contraire que [avis 2]. »
+     2) « Tandis qu'une partie des gens affirme que [avis 1], d'autres soutiennent plutôt que [avis 2]. »
+     3) « Ce sujet divise les opinions : pour les uns, [avis 1], alors que pour les autres, [avis 2]. »
+     4) « D'un côté, beaucoup considèrent que [avis 1] ; d'un autre côté, certains rappellent que [avis 2]. »
+     5) « Alors que plusieurs personnes défendent l'idée que [avis 1], d'autres soulignent au contraire que [avis 2]. »
+     6) « Bien que certains jugent que [avis 1], un autre point de vue insiste sur le fait que [avis 2]. »
+4. PRISES DE POSITION PLAN SIMPLE ("prisesDePositionSimple" = 6 choix) :
+   - 6 phrases complètes affirmant clairement l'avis personnel de l'élève avec 6 amorces variées (« Pour ma part, je pense que... », « À mon avis, ... », « Personnellement, je suis convaincu que... », « En ce qui me concerne, ... », « Face à cette question, mon avis est clair : ... », « Je partage entièrement l'idée selon laquelle... »). Zéro doublon de syntaxe !
+5. PROBLÉMATIQUES ("problematiquesDialectique" = 6 choix, "problematiquesSimple" = 6 choix) :
+   - 6 questions complètes se terminant toutes par « ? », ancrées sur le sujet exact.
+   - En Dialectique, chaque question reflète clairement le débat / l'alternative entre les deux points de vue (« Dès lors, faut-il ... ou au contraire ... ? », « Dans quelle mesure ... ? », « Face à ces deux avis, ... ? », etc.).
+   - En Simple, chaque question interroge les raisons qui justifient la position défendue.
+6. ANNONCES DU PLAN ("annoncesPlanDialectique" = 6 choix, "annoncesPlanSimple" = 6 choix) :
+   - INTERDICTION de n'annoncer qu'une seule partie ou de donner seulement 2 choix !
+   - "annoncesPlanDialectique" (6 choix) : CHAQUE choix annonce clairement les DEUX axes du plan dialectique (1er temps : arguments du premier avis ; 2ème temps : arguments / limites du second avis, et éventuellement avis personnel) en lien concret avec le sujet.
+   - "annoncesPlanSimple" (6 choix) : CHAQUE choix annonce clairement les DEUX arguments convergents qui soutiennent la MÊME thèse.
+7. CONCLUSION ("conclSynthesesDialectique" = 6 choix, "conclSynthesesSimple" = 6 choix, "conclOuvertures" = 6 choix) :
+   - "conclSynthesesDialectique" et "conclSynthesesSimple" : 6 formulations prêtes à suivre un connecteur comme « En conclusion, » ou « En définitive, » (commencent par une minuscule sauf nom propre, finissent par « . », SANS « En conclusion, » au début).
+   - "conclOuvertures" : 6 questions d'ouverture complètes se terminant par « ? » en lien direct avec le sujet.
+8. Réponds UNIQUEMENT en JSON valide respectant strictement le schéma demandé.`;
 
-const ATELIER_GEMINI_SCHEMA = {
+const ATELIER_PART2_SYSTEM_INSTRUCTION = `Tu es un professeur de français très expérimenté préparant des élèves de 1ère Année Baccalauréat au Maroc à l'Examen Régional (œuvres au programme : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
+Ta mission : rédiger en français simple, clair, naturel et irréprochable tous les éléments du DÉVELOPPEMENT (Axe 1 et Axe 2) pour le sujet exact : exemples précis, modèles d'arguments et EXACTEMENT 6 CHOIX distincts pour chaque banque du développement.
+
+RÈGLES PÉDAGOGIQUES IMPÉRATIVES :
+1. QUANTITÉ STRICTE = 6 CHOIX PAR LISTE :
+   Dans "devChoices", CHAQUE tableau (les 8 tableaux) DOIT contenir EXACTEMENT 6 objets { "label": "Titre court 2-4 mots", "text": "..." } variés, concrets et 100% fidèles au sujet exact.
+2. COHÉRENCE ABSOLUE DES PLANS :
+   - PLAN DIALECTIQUE :
+     • dev1ArgsDialectique (6 choix) + dev1ExpsDialectique (6 choix) + modelArgsAxe1 (2 modèles) : défendent la THÈSE (1er point de vue).
+     • dev2ArgsDialectique (6 choix) + dev2ExpsDialectique (6 choix) + modelArgsAxe2 (2 modèles) : présentent l'ANTITHÈSE (2ème point de vue / limites / nuances).
+   - PLAN SIMPLE :
+     • dev1ArgsSimple (6 choix) + dev1ExpsSimple (6 choix) + modelArgsAxe1Simple (2 modèles) : 1er axe d'arguments en faveur de la thèse principale.
+     • dev2ArgsSimple (6 choix) + dev2ExpsSimple (6 choix) + modelArgsAxe2Simple (2 modèles) : 2ème axe d'arguments DIFFÉRENTS mais soutenant la MÊME thèse (JAMAIS de contre-argument dans l'Axe 2 du Plan Simple !).
+3. FORMAT EXACT DES PHRASES :
+   - Arguments ("dev1Args*", "dev2Args*") : prêts à suivre une amorce comme « En premier lieu, » ou « Cependant, » → commencent par une minuscule (sauf nom propre), se terminent par « . », SANS connecteur d'amorce (« En premier lieu », « D'une part », « Cependant », « En revanche ») au début.
+   - Explications ("dev1Exps*", "dev2Exps*") : phrases complètes et concrètes commençant par un connecteur explicatif varié (« En effet, ... », « Autrement dit, ... », « Cela s'explique par le fait que ... », « Car ... », « Concrètement, ... », « C'est ainsi que ... ») et se terminant par « . ».
+4. EXEMPLES PRÉCIS ET AUTHENTIQUES :
+   - exemplesAxe1 (3 objets) et exemplesAxe2 (3 objets différents) : si le sujet porte sur une des 3 œuvres au programme (ou si une œuvre est indiquée), tous les exemples doivent être tirés EXCLUSIVEMENT de cette œuvre (scènes et personnages réels, jamais inventés). Sinon ("Sujet de Société Général"), donne des exemples concrets de la vie quotidienne au Maroc ou dans la société actuelle.
+5. Réponds UNIQUEMENT en JSON valide respectant strictement le schéma demandé.`;
+
+const ATELIER_PART1_GEMINI_SCHEMA = {
   type: Type.OBJECT,
   properties: {
     themeName: { type: Type.STRING },
@@ -1345,110 +1397,20 @@ const ATELIER_GEMINI_SCHEMA = {
     arg2SimpleExplicationAlt: { type: Type.STRING },
     questionSimpleAlt: { type: Type.STRING },
     conclusionFermeAlt: { type: Type.STRING },
-    exemplesAxe1: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          situation: { type: Type.STRING },
-          connecteur: { type: Type.STRING },
-          phraseComplete: { type: Type.STRING },
-          analyse: { type: Type.STRING },
-          argumentLie: { type: Type.STRING },
-          explicationArgument: { type: Type.STRING },
-        },
-        required: ['situation', 'phraseComplete', 'analyse'],
-      },
-    },
-    exemplesAxe2: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          situation: { type: Type.STRING },
-          connecteur: { type: Type.STRING },
-          phraseComplete: { type: Type.STRING },
-          analyse: { type: Type.STRING },
-          argumentLie: { type: Type.STRING },
-          explicationArgument: { type: Type.STRING },
-        },
-        required: ['situation', 'phraseComplete', 'analyse'],
-      },
-    },
-    modelArgsAxe1: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          titreCourt: { type: Type.STRING },
-          argumentClair: { type: Type.STRING },
-          explicationSimple: { type: Type.STRING },
-          exempleAssocie: { type: Type.STRING },
-        },
-        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
-      },
-    },
-    modelArgsAxe2: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          titreCourt: { type: Type.STRING },
-          argumentClair: { type: Type.STRING },
-          explicationSimple: { type: Type.STRING },
-          exempleAssocie: { type: Type.STRING },
-        },
-        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
-      },
-    },
-    modelArgsAxe1Simple: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          titreCourt: { type: Type.STRING },
-          argumentClair: { type: Type.STRING },
-          explicationSimple: { type: Type.STRING },
-          exempleAssocie: { type: Type.STRING },
-        },
-        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
-      },
-    },
-    modelArgsAxe2Simple: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          titreCourt: { type: Type.STRING },
-          argumentClair: { type: Type.STRING },
-          explicationSimple: { type: Type.STRING },
-          exempleAssocie: { type: Type.STRING },
-        },
-        required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
-      },
-    },
-    aiChoices: {
+    introConclChoices: {
       type: Type.OBJECT,
       properties: {
-        accroches: ATELIER_CHOICE_ARRAY_SCHEMA,
-        thesesDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
-        prisesDePositionSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
-        prisesDePositionSimpleAlt: ATELIER_CHOICE_ARRAY_SCHEMA,
-        problematiquesDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
-        problematiquesSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
-        annoncesPlanDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
-        annoncesPlanSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
-        dev1ArgsDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
-        dev1ExpsDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
-        dev2ArgsDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
-        dev2ExpsDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
-        dev1ArgsSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
-        dev1ExpsSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
-        dev2ArgsSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
-        dev2ExpsSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
-        conclSynthesesDialectique: ATELIER_CHOICE_ARRAY_SCHEMA,
-        conclSynthesesSimple: ATELIER_CHOICE_ARRAY_SCHEMA,
-        conclOuvertures: ATELIER_CHOICE_ARRAY_SCHEMA,
+        accroches: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        thesesDialectique: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        prisesDePositionSimple: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        prisesDePositionSimpleAlt: ATELIER_CHOICE_ARRAY_OPT_SCHEMA,
+        problematiquesDialectique: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        problematiquesSimple: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        annoncesPlanDialectique: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        annoncesPlanSimple: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        conclSynthesesDialectique: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        conclSynthesesSimple: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        conclOuvertures: ATELIER_CHOICE_ARRAY_6_SCHEMA,
       },
       required: [
         'accroches',
@@ -1458,14 +1420,6 @@ const ATELIER_GEMINI_SCHEMA = {
         'problematiquesSimple',
         'annoncesPlanDialectique',
         'annoncesPlanSimple',
-        'dev1ArgsDialectique',
-        'dev1ExpsDialectique',
-        'dev2ArgsDialectique',
-        'dev2ExpsDialectique',
-        'dev1ArgsSimple',
-        'dev1ExpsSimple',
-        'dev2ArgsSimple',
-        'dev2ExpsSimple',
         'conclSynthesesDialectique',
         'conclSynthesesSimple',
         'conclOuvertures',
@@ -1492,13 +1446,83 @@ const ATELIER_GEMINI_SCHEMA = {
     'arg2SimpleExplication',
     'questionSimple',
     'conclusionFerme',
+    'introConclChoices',
+  ],
+};
+
+const ATELIER_EXAMPLE_ARRAY_SCHEMA = {
+  type: Type.ARRAY,
+  minItems: 3,
+  items: {
+    type: Type.OBJECT,
+    properties: {
+      situation: { type: Type.STRING },
+      connecteur: { type: Type.STRING },
+      phraseComplete: { type: Type.STRING },
+      analyse: { type: Type.STRING },
+      argumentLie: { type: Type.STRING },
+      explicationArgument: { type: Type.STRING },
+    },
+    required: ['situation', 'phraseComplete', 'analyse'],
+  },
+};
+
+const ATELIER_MODEL_ARG_ARRAY_SCHEMA = {
+  type: Type.ARRAY,
+  minItems: 2,
+  items: {
+    type: Type.OBJECT,
+    properties: {
+      titreCourt: { type: Type.STRING },
+      argumentClair: { type: Type.STRING },
+      explicationSimple: { type: Type.STRING },
+      exempleAssocie: { type: Type.STRING },
+    },
+    required: ['titreCourt', 'argumentClair', 'explicationSimple', 'exempleAssocie'],
+  },
+};
+
+const ATELIER_PART2_GEMINI_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    exemplesAxe1: ATELIER_EXAMPLE_ARRAY_SCHEMA,
+    exemplesAxe2: ATELIER_EXAMPLE_ARRAY_SCHEMA,
+    modelArgsAxe1: ATELIER_MODEL_ARG_ARRAY_SCHEMA,
+    modelArgsAxe2: ATELIER_MODEL_ARG_ARRAY_SCHEMA,
+    modelArgsAxe1Simple: ATELIER_MODEL_ARG_ARRAY_SCHEMA,
+    modelArgsAxe2Simple: ATELIER_MODEL_ARG_ARRAY_SCHEMA,
+    devChoices: {
+      type: Type.OBJECT,
+      properties: {
+        dev1ArgsDialectique: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        dev1ExpsDialectique: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        dev2ArgsDialectique: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        dev2ExpsDialectique: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        dev1ArgsSimple: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        dev1ExpsSimple: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        dev2ArgsSimple: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+        dev2ExpsSimple: ATELIER_CHOICE_ARRAY_6_SCHEMA,
+      },
+      required: [
+        'dev1ArgsDialectique',
+        'dev1ExpsDialectique',
+        'dev2ArgsDialectique',
+        'dev2ExpsDialectique',
+        'dev1ArgsSimple',
+        'dev1ExpsSimple',
+        'dev2ArgsSimple',
+        'dev2ExpsSimple',
+      ],
+    },
+  },
+  required: [
     'exemplesAxe1',
     'exemplesAxe2',
     'modelArgsAxe1',
     'modelArgsAxe2',
     'modelArgsAxe1Simple',
     'modelArgsAxe2Simple',
-    'aiChoices',
+    'devChoices',
   ],
 };
 
@@ -1515,30 +1539,89 @@ app.post('/api/analyze-atelier-subject', async (req, res) => {
   }
 
   const boundedSujet = rawSujet.slice(0, 4000);
-  const userPrompt = `Analyse ce sujet d'examen régional de 1ère Bac et rédige intégralement en français simple, clair et naturel le JSON complet contenant :
-- Métadonnées et clauses : themeName, oeuvreProbable (parmi "La Boîte à Merveilles" | "Antigone" | "Le Dernier Jour d’un Condamné" | "Sujet de Société Général"), these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt.
-- Exemples et modèles : exemplesAxe1 (3 objets), exemplesAxe2 (3 objets différents), modelArgsAxe1 (2 objets pour Thèse), modelArgsAxe2 (2 objets pour Antithèse), modelArgsAxe1Simple (2 objets pour 1er argument du Plan Simple), modelArgsAxe2Simple (2 objets pour 2ème argument du Plan Simple dans le MÊME sens que la thèse).
-- aiChoices (4 objets { "label": "...", "text": "..." } entièrement rédigés et 100% fidèles au sujet exact pour chaque clé) : accroches, thesesDialectique, prisesDePositionSimple, prisesDePositionSimpleAlt, problematiquesDialectique, problematiquesSimple, annoncesPlanDialectique, annoncesPlanSimple, dev1ArgsDialectique, dev1ExpsDialectique, dev2ArgsDialectique, dev2ExpsDialectique, dev1ArgsSimple, dev1ExpsSimple, dev2ArgsSimple, dev2ExpsSimple, conclSynthesesDialectique, conclSynthesesSimple, conclOuvertures.
+  const oeuvreContextLine = rawOeuvre
+    ? `Œuvre liée imposée : "${rawOeuvre}" (RESPECTE CETTE ŒUVRE dans les accroches et dans les exemples !)\n`
+    : '';
 
-${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${rawOeuvre ? `Œuvre indiquée : ${rawOeuvre}\n` : ''}Sujet complet :
+  const part1UserPrompt = `Analyse ce sujet d'examen régional de 1ère Bac et retourne le JSON strict contenant :
+1) Les clés d'analyse : themeName, oeuvreProbable (parmi "La Boîte à Merveilles" | "Antigone" | "Le Dernier Jour d’un Condamné" | "Sujet de Société Général"), these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt.
+2) L'objet "introConclChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } pour CHACUNE de ces 10 clés (+ prisesDePositionSimpleAlt si hasDualOptions=true) :
+   - "accroches" (6 accroches développées ; cite explicitement l'œuvre dans au moins 5 choix si le sujet concerne une des 3 œuvres !)
+   - "thesesDialectique" (6 PHRASES COMPLÈTES DE CONFRONTATION opposant LES DEUX AVIS dans la même phrase — JAMAIS un seul avis !)
+   - "prisesDePositionSimple" (6 prises de position personnelles claires pour Plan Simple)
+   - "prisesDePositionSimpleAlt" (6 choix pour l'avis opposé si hasDualOptions=true, sinon [])
+   - "problematiquesDialectique" (6 questions problématiques complètes avec "?" présentant le débat)
+   - "problematiquesSimple" (6 questions problématiques complètes avec "?" pour le Plan Simple)
+   - "annoncesPlanDialectique" (6 annonces complètes mentionnant les DEUX parties du Plan Dialectique)
+   - "annoncesPlanSimple" (6 annonces complètes mentionnant les DEUX arguments du Plan Simple)
+   - "conclSynthesesDialectique" (6 synthèses équilibrées prêtes à suivre "En conclusion, ")
+   - "conclSynthesesSimple" (6 confirmations fermes prêtes à suivre "En conclusion, ")
+   - "conclOuvertures" (6 questions d'ouverture complètes avec "?")
+
+${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet complet :
 """${boundedSujet}"""`;
+
+  const part2UserPrompt = `Pour ce sujet d'examen régional de 1ère Bac, retourne le JSON strict contenant :
+1) "exemplesAxe1" (3 objets { situation, connecteur, phraseComplete, analyse, argumentLie, explicationArgument } pour l'Axe 1) et "exemplesAxe2" (3 objets différents pour l'Axe 2).
+2) "modelArgsAxe1" (2 objets { titreCourt, argumentClair, explicationSimple, exempleAssocie } pour Thèse Dialectique), "modelArgsAxe2" (2 objets pour Antithèse Dialectique), "modelArgsAxe1Simple" (2 objets pour 1er argument du Plan Simple), "modelArgsAxe2Simple" (2 objets pour 2ème argument du Plan Simple soutenant la MÊME thèse).
+3) "devChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } pour CHACUNE de ces 8 clés :
+   - "dev1ArgsDialectique" (6 arguments Axe 1 Thèse, sans connecteur d'amorce)
+   - "dev1ExpsDialectique" (6 explications complètes commençant par En effet / Autrement dit / Car / Cela s'explique...)
+   - "dev2ArgsDialectique" (6 contre-arguments Axe 2 Antithèse, sans connecteur d'amorce)
+   - "dev2ExpsDialectique" (6 explications complètes pour Axe 2 Antithèse)
+   - "dev1ArgsSimple" (6 formulations du 1er argument pour Plan Simple, sans connecteur d'amorce)
+   - "dev1ExpsSimple" (6 explications complètes pour Axe 1 Simple)
+   - "dev2ArgsSimple" (6 formulations du 2ème argument pour Plan Simple dans le MÊME sens que la thèse, sans connecteur d'amorce)
+   - "dev2ExpsSimple" (6 explications complètes pour Axe 2 Simple)
+
+${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet complet :
+"""${boundedSujet}"""`;
+
+  const mergeParts = (part1, part2) => ({
+    ...(part1 && typeof part1 === 'object' ? part1 : {}),
+    exemplesAxe1: part2?.exemplesAxe1 || [],
+    exemplesAxe2: part2?.exemplesAxe2 || [],
+    modelArgsAxe1: part2?.modelArgsAxe1 || [],
+    modelArgsAxe2: part2?.modelArgsAxe2 || [],
+    modelArgsAxe1Simple: part2?.modelArgsAxe1Simple || [],
+    modelArgsAxe2Simple: part2?.modelArgsAxe2Simple || [],
+    aiChoices: {
+      ...(part1?.aiChoices && typeof part1.aiChoices === 'object' ? part1.aiChoices : {}),
+      ...(part1?.introConclChoices && typeof part1.introConclChoices === 'object' ? part1.introConclChoices : {}),
+      ...(part2?.aiChoices && typeof part2.aiChoices === 'object' ? part2.aiChoices : {}),
+      ...(part2?.devChoices && typeof part2.devChoices === 'object' ? part2.devChoices : {}),
+    },
+  });
 
   const errors = [];
 
   if (openai) {
     try {
-      const completion = await openai.chat.completions.create({
-        model: openaiModel,
-        response_format: { type: 'json_object' },
-        temperature: 0.3,
-        messages: [
-          { role: 'system', content: ATELIER_ANALYSIS_SYSTEM_INSTRUCTION },
-          { role: 'user', content: userPrompt },
-        ],
-      });
-      const content = completion.choices[0]?.message?.content || '';
-      const parsed = JSON.parse(content);
-      const sanitized = sanitizeAtelierAnalysisPayload(parsed);
+      const [comp1, comp2] = await Promise.all([
+        openai.chat.completions.create({
+          model: openaiModel,
+          response_format: { type: 'json_object' },
+          temperature: 0.35,
+          max_tokens: 7000,
+          messages: [
+            { role: 'system', content: ATELIER_PART1_SYSTEM_INSTRUCTION },
+            { role: 'user', content: part1UserPrompt },
+          ],
+        }),
+        openai.chat.completions.create({
+          model: openaiModel,
+          response_format: { type: 'json_object' },
+          temperature: 0.35,
+          max_tokens: 7000,
+          messages: [
+            { role: 'system', content: ATELIER_PART2_SYSTEM_INSTRUCTION },
+            { role: 'user', content: part2UserPrompt },
+          ],
+        }),
+      ]);
+      const parsed1 = JSON.parse(comp1.choices[0]?.message?.content || '{}');
+      const parsed2 = JSON.parse(comp2.choices[0]?.message?.content || '{}');
+      const sanitized = sanitizeAtelierAnalysisPayload(mergeParts(parsed1, parsed2), rawOeuvre);
       if (sanitized) {
         return res.json({ success: true, analysis: sanitized });
       }
@@ -1551,19 +1634,31 @@ ${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${rawOeuvre ? `Œuvre indiqu
 
   if (gemini) {
     try {
-      const response = await gemini.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: userPrompt,
-        config: {
-          systemInstruction: ATELIER_ANALYSIS_SYSTEM_INSTRUCTION,
-          responseMimeType: 'application/json',
-          responseSchema: ATELIER_GEMINI_SCHEMA,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
-      const rawText = (response.text ?? '').trim();
-      const parsed = JSON.parse(rawText);
-      const sanitized = sanitizeAtelierAnalysisPayload(parsed);
+      const [resp1, resp2] = await Promise.all([
+        gemini.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: part1UserPrompt,
+          config: {
+            systemInstruction: ATELIER_PART1_SYSTEM_INSTRUCTION,
+            responseMimeType: 'application/json',
+            responseSchema: ATELIER_PART1_GEMINI_SCHEMA,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        }),
+        gemini.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: part2UserPrompt,
+          config: {
+            systemInstruction: ATELIER_PART2_SYSTEM_INSTRUCTION,
+            responseMimeType: 'application/json',
+            responseSchema: ATELIER_PART2_GEMINI_SCHEMA,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        }),
+      ]);
+      const parsed1 = JSON.parse((resp1.text ?? '{}').trim());
+      const parsed2 = JSON.parse((resp2.text ?? '{}').trim());
+      const sanitized = sanitizeAtelierAnalysisPayload(mergeParts(parsed1, parsed2), rawOeuvre);
       if (sanitized) {
         return res.json({ success: true, analysis: sanitized });
       }
