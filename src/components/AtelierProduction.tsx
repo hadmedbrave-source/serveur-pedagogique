@@ -703,10 +703,21 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   const [internalAnalyzing, setInternalAnalyzing] = useState<boolean>(false);
   const [internalAiError, setInternalAiError] = useState<string | null>(null);
   const [aiReanalyzeTick, setAiReanalyzeTick] = useState<number>(0);
+  const [userOeuvreOverride, setUserOeuvreOverride] = useState<string | null>(null);
 
-  const effectiveAiAnalysis = precomputedAiAnalysis || internalAiAnalysis;
-  const isAnalyzingSubject = Boolean(isPrecomputingAi || internalAnalyzing);
-  const aiAnalysisError = precomputedAiError || internalAiError;
+  const shouldUseOverrideAnalysis = Boolean(
+    userOeuvreOverride && userOeuvreOverride !== precomputedAiAnalysis?.oeuvreProbable
+  );
+
+  const effectiveAiAnalysis = shouldUseOverrideAnalysis
+    ? internalAiAnalysis
+    : precomputedAiAnalysis || internalAiAnalysis;
+  const isAnalyzingSubject = Boolean(
+    shouldUseOverrideAnalysis ? internalAnalyzing : isPrecomputingAi || internalAnalyzing
+  );
+  const aiAnalysisError = shouldUseOverrideAnalysis
+    ? internalAiError
+    : precomputedAiError || internalAiError;
 
   const subjectAnalysis = useMemo<SubjectAnalysis>(() => {
     if (effectiveAiAnalysis) {
@@ -730,20 +741,21 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     return localAnalysis.oeuvreProbable;
   });
 
-  // Synchroniser l'œuvre détectée par l'IA dès que l'analyse du sujet validé arrive
+  // Synchroniser l'œuvre détectée dès que l'analyse du sujet validé arrive (sauf si l'élève a choisi manuellement une œuvre)
   useEffect(() => {
     if (
+      !userOeuvreOverride &&
       !activeSubjectItem?.oeuvre &&
       effectiveAiAnalysis?.oeuvreProbable &&
       OEUVRES_DATA[effectiveAiAnalysis.oeuvreProbable]
     ) {
       setSelectedOeuvre(effectiveAiAnalysis.oeuvreProbable);
     }
-  }, [effectiveAiAnalysis?.oeuvreProbable, activeSubjectItem?.oeuvre]);
+  }, [effectiveAiAnalysis?.oeuvreProbable, activeSubjectItem?.oeuvre, userOeuvreOverride]);
 
   useEffect(() => {
-    // Si App.tsx gère déjà l'analyse IA du sujet validé, ne pas lancer de doublon
-    if (precomputedAiAnalysis || isPrecomputingAi) {
+    // Si App.tsx gère déjà l'analyse du sujet validé et que l'élève n'a pas changé d'œuvre manuellement, ne pas lancer de doublon
+    if (!shouldUseOverrideAnalysis && (precomputedAiAnalysis || isPrecomputingAi)) {
       setInternalAnalyzing(false);
       setInternalAiError(null);
       return;
@@ -757,7 +769,8 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       return;
     }
 
-    const cacheKey = buildAtelierAnalysisCacheKey(cleanSujet, activeSubjectItem?.titre, activeSubjectItem?.oeuvre);
+    const targetOeuvre = userOeuvreOverride || activeSubjectItem?.oeuvre || '';
+    const cacheKey = buildAtelierAnalysisCacheKey(cleanSujet, activeSubjectItem?.titre, targetOeuvre);
     if (aiReanalyzeTick === 0 && atelierAiAnalysisCache.has(cacheKey)) {
       const cached = atelierAiAnalysisCache.get(cacheKey)!;
       setInternalAiAnalysis(cached);
@@ -781,7 +794,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           body: JSON.stringify({
             sujet: cleanSujet,
             titre: activeSubjectItem?.titre || '',
-            oeuvre: activeSubjectItem?.oeuvre || '',
+            oeuvre: targetOeuvre,
           }),
         });
         const data = await res.json().catch(() => null);
@@ -822,16 +835,18 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     isSubjectValidated,
     activeSubjectItem?.titre,
     activeSubjectItem?.oeuvre,
+    userOeuvreOverride,
+    shouldUseOverrideAnalysis,
     precomputedAiAnalysis,
     isPrecomputingAi,
     aiReanalyzeTick,
   ]);
 
   const handleTriggerReanalyze = () => {
-    if (onRequestReanalyze) {
-      onRequestReanalyze();
-    } else {
+    if (shouldUseOverrideAnalysis || !onRequestReanalyze) {
       setAiReanalyzeTick((t) => t + 1);
+    } else {
+      onRequestReanalyze();
     }
   };
 
@@ -879,6 +894,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
   // Synchronisation dynamique dès que le sujet ou ses métadonnées changent
   useEffect(() => {
+    setUserOeuvreOverride(null);
     if (activeSubjectItem?.oeuvre && OEUVRES_DATA[activeSubjectItem.oeuvre]) {
       setSelectedOeuvre(activeSubjectItem.oeuvre);
     } else if (subjectAnalysis.oeuvreProbable && OEUVRES_DATA[subjectAnalysis.oeuvreProbable]) {
@@ -2533,6 +2549,8 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                       aria-selected={isSelected}
                       onClick={() => {
                         setSelectedOeuvre(o);
+                        setUserOeuvreOverride(o);
+                        setAiReanalyzeTick(0);
                         setShowOeuvreDropdown(false);
                       }}
                       className={`w-full text-left px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer ${
