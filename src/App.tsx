@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { marked } from 'marked';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -379,6 +379,55 @@ Partagez-vous ce constat ? Rédigez un texte argumentatif d’une vingtaine de l
 export default function App() {
   const [studentName, setStudentName] = useState('');
   const [filiere, setFiliere] = useState('1ère BAC - Sciences Expérimentales');
+  const [showFiliereDropdown, setShowFiliereDropdown] = useState(false);
+  const filiereDropdownRef = useRef<HTMLDivElement | null>(null);
+  const isTroncCommun = filiere.toLowerCase().includes('tronc commun');
+
+  const educationLevelGroups = useMemo(
+    () => [
+      {
+        groupLabel: 'Tronc Commun',
+        options: [
+          { value: 'Tronc Commun - Scientifique', label: 'Tronc Commun — Scientifique', detail: 'Sujets de société & réflexion' },
+          { value: 'Tronc Commun - Lettres & Sc. Humaines', label: 'Tronc Commun — Lettres & Sc. Humaines', detail: 'Sujets de société & réflexion' },
+          { value: 'Tronc Commun - Technologique', label: 'Tronc Commun — Technologique', detail: 'Sujets de société & réflexion' },
+        ],
+      },
+      {
+        groupLabel: '1ère Année Baccalauréat',
+        options: [
+          { value: '1ère BAC - Sciences Expérimentales', label: '1ère BAC — Sciences Expérimentales', detail: 'Examen Régional' },
+          { value: '1ère BAC - Sciences Mathématiques', label: '1ère BAC — Sciences Mathématiques', detail: 'Examen Régional' },
+          { value: '1ère BAC - Lettres & Sc. Humaines', label: '1ère BAC — Lettres & Sc. Humaines', detail: 'Examen Régional' },
+        ],
+      },
+      {
+        groupLabel: 'Concours & Perfectionnement',
+        options: [
+          { value: 'Prépa Concours (CRMEF / ENS)', label: 'Prépa Concours (CRMEF / ENS)', detail: 'Dissertation & argumentation' },
+        ],
+      },
+    ],
+    []
+  );
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (filiereDropdownRef.current && !filiereDropdownRef.current.contains(e.target as Node)) {
+        setShowFiliereDropdown(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowFiliereDropdown(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
+
   const [sujet, setSujet] = useState('');
   const [activeSubjectItem, setActiveSubjectItem] = useState<RegionalSubject | null>(null);
   const [texte, setTexte] = useState('');
@@ -395,7 +444,7 @@ export default function App() {
   const [isSansConclusion, setIsSansConclusion] = useState(false);
   const [isQuestionDeviation, setIsQuestionDeviation] = useState(false);
   const [detectedPlanType, setDetectedPlanType] = useState<'SIMPLE' | 'ANALYTIQUE' | 'DIALECTIQUE' | ''>('SIMPLE');
-  // Sujet validé par l'élève : si validé, affiché en gras sans zone de rédaction + analysé par IA
+  // Sujet validé par l'élève : si validé, affiché en gras sans zone de rédaction + analysé automatiquement
   const [isSubjectValidated, setIsSubjectValidated] = useState<boolean>(false);
   const [validatedSubjectAiAnalysis, setValidatedSubjectAiAnalysis] = useState<SubjectAnalysis | null>(null);
   const [isAnalyzingValidatedSubject, setIsAnalyzingValidatedSubject] = useState<boolean>(false);
@@ -407,7 +456,7 @@ export default function App() {
   const [atelierSubjectWarning, setAtelierSubjectWarning] = useState<string | null>(null);
   const [duplexOptimizedHtml, setDuplexOptimizedHtml] = useState<string>('');
 
-  // Analyse automatique par IA dès que le sujet est validé (détection précise du thème, de l'œuvre, des thèses et des exemples)
+  // Analyse automatique dès que le sujet est validé (détection précise du thème, des thèses et des exemples)
   useEffect(() => {
     const cleanSujet = (sujet || '').trim();
     if (!isSubjectValidated || cleanSujet.length < 10) {
@@ -417,7 +466,16 @@ export default function App() {
       return;
     }
 
-    const cacheKey = buildAtelierAnalysisCacheKey(cleanSujet, activeSubjectItem?.titre, activeSubjectItem?.oeuvre);
+    const effectiveLevel = isTroncCommun ? 'Tronc Commun' : filiere;
+    const effectiveOeuvreParam = isTroncCommun
+      ? 'Sujet de Société Général'
+      : activeSubjectItem?.oeuvre || '';
+    const cacheKey = buildAtelierAnalysisCacheKey(
+      cleanSujet,
+      activeSubjectItem?.titre,
+      effectiveOeuvreParam,
+      effectiveLevel
+    );
     if (validatedSubjectReanalyzeTick === 0 && atelierAiAnalysisCache.has(cacheKey)) {
       setValidatedSubjectAiAnalysis(atelierAiAnalysisCache.get(cacheKey)!);
       setIsAnalyzingValidatedSubject(false);
@@ -439,7 +497,8 @@ export default function App() {
           body: JSON.stringify({
             sujet: cleanSujet,
             titre: activeSubjectItem?.titre || '',
-            oeuvre: activeSubjectItem?.oeuvre || '',
+            oeuvre: effectiveOeuvreParam,
+            level: effectiveLevel,
           }),
         });
         const data = await res.json().catch(() => null);
@@ -448,6 +507,7 @@ export default function App() {
         if (res.ok && data?.success && data?.analysis) {
           const fullResult: SubjectAnalysis = {
             ...data.analysis,
+            oeuvreProbable: isTroncCommun ? 'Sujet de Société Général' : data.analysis.oeuvreProbable,
             cleanSubject: cleanSujet,
             isAiAnalyzed: true,
           };
@@ -475,7 +535,15 @@ export default function App() {
       active = false;
       controller.abort();
     };
-  }, [isSubjectValidated, sujet, activeSubjectItem?.titre, activeSubjectItem?.oeuvre, validatedSubjectReanalyzeTick]);
+  }, [
+    isSubjectValidated,
+    sujet,
+    activeSubjectItem?.titre,
+    activeSubjectItem?.oeuvre,
+    isTroncCommun,
+    filiere,
+    validatedSubjectReanalyzeTick,
+  ]);
 
   const handleToggleAtelier = () => {
     if (!showAtelier) {
@@ -5845,26 +5913,85 @@ export default function App() {
           </div>
 
           <div className="bg-slate-50/90 border border-slate-200 p-4 sm:p-5 rounded-2xl shadow-xs flex flex-col justify-between">
-            <label htmlFor="filiere" className="font-outfit text-xs sm:text-sm font-bold text-slate-900 uppercase flex items-center gap-2 mb-2.5">
+            <label id="filiere-label" className="font-outfit text-xs sm:text-sm font-bold text-slate-900 uppercase flex items-center gap-2 mb-2.5">
               <span className="w-1.5 h-4 bg-[#c5221f] rounded-full inline-block"></span>
               <GraduationCap className="w-4 h-4 text-slate-700" />
-              <span>Filière Officielle du Baccalauréat</span>
+              <span>Niveau scolaire &amp; Filière</span>
             </label>
-            <div className="relative">
-              <select
+            <div ref={filiereDropdownRef} className="relative">
+              <button
+                type="button"
                 id="filiere"
-                value={filiere}
-                onChange={(e) => setFiliere(e.target.value)}
-                className="h-12 w-full px-4 pr-9 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:border-[#0b1528] focus:ring-4 focus:ring-slate-900/5 outline-none transition cursor-pointer shadow-2xs appearance-none"
+                aria-labelledby="filiere-label"
+                aria-haspopup="listbox"
+                aria-expanded={showFiliereDropdown}
+                onClick={() => setShowFiliereDropdown((prev) => !prev)}
+                className={`min-h-[48px] w-full px-4 py-2.5 bg-white border rounded-xl text-left flex items-center justify-between gap-3 transition duration-150 cursor-pointer shadow-2xs focus:outline-none focus-visible:ring-4 focus-visible:ring-slate-900/10 ${
+                  showFiliereDropdown
+                    ? 'border-[#0b1528] ring-4 ring-slate-900/5'
+                    : 'border-slate-300 hover:border-slate-400'
+                }`}
               >
-                <option>1ère BAC - Sciences Mathématiques</option>
-                <option>1ère BAC - Sciences Expérimentales</option>
-                <option>1ère BAC - Lettres & Sc. Humaines</option>
-                <option>Prépa Concours (CRMEF / ENS)</option>
-              </select>
-              <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-500">
-                <span className="text-xs">▼</span>
-              </div>
+                <span className="text-sm font-semibold text-slate-900 truncate">
+                  {filiere}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-150 ${
+                    showFiliereDropdown ? 'rotate-180 text-slate-900' : ''
+                  }`}
+                />
+              </button>
+
+              {showFiliereDropdown && (
+                <div
+                  role="listbox"
+                  aria-labelledby="filiere-label"
+                  className="absolute left-0 right-0 mt-2 bg-white border border-slate-200 rounded-xl shadow-xl py-2 z-50 max-h-80 overflow-y-auto"
+                >
+                  {educationLevelGroups.map((group, groupIdx) => (
+                    <div
+                      key={group.groupLabel}
+                      className={groupIdx > 0 ? 'mt-1.5 pt-2 border-t border-slate-100' : ''}
+                    >
+                      <div className="px-3.5 pb-1 text-[11px] font-bold tracking-wide text-slate-500">
+                        {group.groupLabel}
+                      </div>
+                      <div className="px-1.5 space-y-0.5">
+                        {group.options.map((opt) => {
+                          const isSelected = filiere === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                setFiliere(opt.value);
+                                setShowFiliereDropdown(false);
+                              }}
+                              className={`w-full min-h-[44px] px-3 py-2 rounded-lg text-left flex items-center justify-between gap-3 transition-colors duration-150 cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#0b1528] text-white'
+                                  : 'text-slate-900 hover:bg-slate-100'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className={`text-sm font-semibold leading-snug truncate ${isSelected ? 'text-white' : 'text-slate-900'}`}>
+                                  {opt.label}
+                                </div>
+                                <div className={`text-xs leading-tight mt-0.5 truncate ${isSelected ? 'text-slate-300' : 'text-slate-500'}`}>
+                                  {opt.detail}
+                                </div>
+                              </div>
+                              {isSelected && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -6221,10 +6348,14 @@ export default function App() {
                         <span>Thème détecté :</span>
                         <span className="font-semibold text-slate-900">{validatedSubjectAiAnalysis.themeName}</span>
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
-                        <span>Œuvre :</span>
-                        <span>{validatedSubjectAiAnalysis.oeuvreProbable}</span>
-                      </span>
+                      {!isTroncCommun &&
+                        validatedSubjectAiAnalysis.oeuvreProbable &&
+                        validatedSubjectAiAnalysis.oeuvreProbable !== 'Sujet de Société Général' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
+                            <span>Œuvre :</span>
+                            <span>{validatedSubjectAiAnalysis.oeuvreProbable}</span>
+                          </span>
+                        )}
                     </div>
                     <button
                       type="button"
@@ -6455,6 +6586,8 @@ export default function App() {
               isSubjectValidated={isSubjectValidated}
               activeSubjectItem={activeSubjectItem}
               initialPlanType={detectedPlanType || 'DIALECTIQUE'}
+              filiere={filiere}
+              isTroncCommun={isTroncCommun}
               precomputedAiAnalysis={validatedSubjectAiAnalysis}
               isPrecomputingAi={isAnalyzingValidatedSubject}
               precomputedAiError={validatedSubjectAiError}
