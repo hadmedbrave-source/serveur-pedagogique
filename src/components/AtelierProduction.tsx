@@ -49,6 +49,42 @@ interface AtelierProductionProps {
 export type PlanType = 'DIALECTIQUE' | 'SIMPLE';
 export type EtapeId = 'PLAN' | 'INTRO' | 'DEV_AXE1' | 'DEV_AXE2' | 'CONCL' | 'FINAL';
 
+export interface AtelierChoiceItem {
+  label: string;
+  text: string;
+}
+
+export interface AtelierAiChoices {
+  accroches?: AtelierChoiceItem[];
+  thesesDialectique?: AtelierChoiceItem[];
+  prisesDePositionSimple?: AtelierChoiceItem[];
+  prisesDePositionSimpleAlt?: AtelierChoiceItem[];
+  problematiquesDialectique?: AtelierChoiceItem[];
+  problematiquesSimple?: AtelierChoiceItem[];
+  annoncesPlanDialectique?: AtelierChoiceItem[];
+  annoncesPlanSimple?: AtelierChoiceItem[];
+  dev1ArgsDialectique?: AtelierChoiceItem[];
+  dev1ExpsDialectique?: AtelierChoiceItem[];
+  dev2ArgsDialectique?: AtelierChoiceItem[];
+  dev2ExpsDialectique?: AtelierChoiceItem[];
+  dev1ArgsSimple?: AtelierChoiceItem[];
+  dev1ExpsSimple?: AtelierChoiceItem[];
+  dev2ArgsSimple?: AtelierChoiceItem[];
+  dev2ExpsSimple?: AtelierChoiceItem[];
+  conclSynthesesDialectique?: AtelierChoiceItem[];
+  conclSynthesesSimple?: AtelierChoiceItem[];
+  conclOuvertures?: AtelierChoiceItem[];
+}
+
+export interface AtelierReformulationPair {
+  titleA: string;
+  descA: string;
+  textA: string;
+  titleB: string;
+  descB: string;
+  textB: string;
+}
+
 // Analyseur intelligent du sujet régional pour ancrer les reformulations à 100% sur le sujet
 export interface SubjectAnalysis {
   cleanSubject: string;
@@ -81,16 +117,20 @@ export interface SubjectAnalysis {
   conclusionFermeAlt?: string;
   syntheseDialectique?: string;
   ouvertureDialectique?: string;
-  // Exemples et arguments modèles générés sur mesure par l'analyse approfondie du sujet
+  // Exemples, arguments modèles et choix complets générés sur mesure pour le sujet exact
   exemplesAxe1?: OeuvreExample[];
   exemplesAxe2?: OeuvreExample[];
   modelArgsAxe1?: ModelArgument[];
   modelArgsAxe2?: ModelArgument[];
+  modelArgsAxe1Simple?: ModelArgument[];
+  modelArgsAxe2Simple?: ModelArgument[];
+  aiChoices?: AtelierAiChoices;
   isAiAnalyzed?: boolean;
 }
 
-// Cache mémoire partagé des analyses IA par sujet validé pour éviter tout appel réseau redondant
+// Cache mémoire partagé des analyses par sujet validé pour éviter tout appel réseau redondant
 export const atelierAiAnalysisCache = new Map<string, SubjectAnalysis>();
+const atelierReformulationCache = new Map<string, AtelierReformulationPair[]>();
 
 export function buildAtelierAnalysisCacheKey(sujet: string, titre?: string, oeuvre?: string): string {
   return `${(sujet || '').trim()}||${(titre || '').trim()}||${(oeuvre || '').trim()}`;
@@ -852,7 +892,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
     if (planToSet === 'SIMPLE') {
       setDev2Amorce("D'autre part, ");
-      setConclBilan("D'après ce qui précède, je confirme tenacement que ");
+      setConclBilan("En conclusion, ");
     } else {
       setDev2Amorce("Cependant, ");
       setConclBilan("En définitive, ");
@@ -983,6 +1023,8 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     descB: 'Formulation claire, fluide et bien structurée, sans lourdeur inutile.',
   });
   const [selectedVariante, setSelectedVariante] = useState<'A' | 'B' | null>(null);
+  const [isLoadingReformulations, setIsLoadingReformulations] = useState<boolean>(false);
+  const reformulationReqIdRef = useRef<number>(0);
 
   // Notification toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -1021,6 +1063,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   >(null);
 
   const introBanks = useMemo(() => {
+    const ai = subjectAnalysis.aiChoices;
     const isIngratitude =
       subjectAnalysis.themeName.includes('ingratitude') ||
       sujet.toLowerCase().includes('abdelkader') ||
@@ -1030,7 +1073,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     const qDial = subjectAnalysis.questionCentrale;
     const qSimple = currentQuestionSimple;
 
-    const accroche = isGeneralSociety
+    const fallbackAccroche = isGeneralSociety
       ? [
           {
             label: 'Constat actuel',
@@ -1099,7 +1142,10 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           },
         ];
 
-    const theses =
+    const accroche =
+      ai?.accroches && ai.accroches.length > 0 ? ai.accroches : fallbackAccroche;
+
+    const fallbackTheses =
       selectedPlan === 'DIALECTIQUE'
         ? [
             {
@@ -1126,27 +1172,40 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         : [
             {
               label: 'Position claire',
-              text: `Pour ma part, je soutiens fermement que ${currentSimpleAvis}.`,
+              text: `Pour ma part, je pense clairement que ${cleanThesisClause(currentSimpleAvis)}.`,
             },
             {
               label: 'Avis personnel',
-              text: `À mon avis, il est évident que ${currentSimpleAvis}.`,
+              text: `À mon avis, il est évident que ${cleanThesisClause(currentSimpleAvis)}.`,
             },
             {
               label: 'Conviction assumée',
-              text: `Personnellement, je partage pleinement l'idée que ${currentSimpleAvis}.`,
+              text: `Personnellement, je partage pleinement l'idée que ${cleanThesisClause(currentSimpleAvis)}.`,
             },
             {
               label: 'Prise de position directe',
-              text: `En ce qui me concerne, je suis convaincu que ${currentSimpleAvis}.`,
+              text: `En ce qui me concerne, je suis convaincu que ${cleanThesisClause(currentSimpleAvis)}.`,
             },
             {
               label: 'Affirmation réfléchie',
-              text: `Face à cette question, mon point de vue est clair : je pense que ${currentSimpleAvis}.`,
+              text: `Face à cette question, mon point de vue est clair : ${cleanThesisClause(currentSimpleAvis)}.`,
             },
           ];
 
-    const problematique =
+    const theses =
+      selectedPlan === 'DIALECTIQUE'
+        ? ai?.thesesDialectique && ai.thesesDialectique.length > 0
+          ? ai.thesesDialectique
+          : fallbackTheses
+        : selectedStance === 'B' && subjectAnalysis.hasDualOptions
+        ? ai?.prisesDePositionSimpleAlt && ai.prisesDePositionSimpleAlt.length > 0
+          ? ai.prisesDePositionSimpleAlt
+          : fallbackTheses
+        : ai?.prisesDePositionSimple && ai.prisesDePositionSimple.length > 0
+        ? ai.prisesDePositionSimple
+        : fallbackTheses;
+
+    const fallbackProblematique =
       selectedPlan === 'DIALECTIQUE'
         ? [
             {
@@ -1193,7 +1252,16 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
             },
           ];
 
-    const plan =
+    const problematique =
+      selectedPlan === 'DIALECTIQUE'
+        ? ai?.problematiquesDialectique && ai.problematiquesDialectique.length > 0
+          ? ai.problematiquesDialectique
+          : fallbackProblematique
+        : selectedStance === 'A' && ai?.problematiquesSimple && ai.problematiquesSimple.length > 0
+        ? ai.problematiquesSimple
+        : fallbackProblematique;
+
+    const fallbackPlan =
       selectedPlan === 'DIALECTIQUE'
         ? [
             {
@@ -1220,15 +1288,15 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         : [
             {
               label: 'Annonce des 2 axes',
-              text: `Dans un premier temps, nous montrerons que ${currentArg1Simple}, avant d'expliquer dans un second temps que ${currentArg2Simple}.`,
+              text: `Dans un premier temps, nous montrerons que ${cleanThesisClause(currentArg1Simple)}, avant d'expliquer dans un second temps que ${cleanThesisClause(currentArg2Simple)}.`,
             },
             {
               label: 'Annonce fluide',
-              text: `Pour défendre ce point de vue, nous développerons d'abord le fait que ${currentArg1Simple}, puis nous verrons pourquoi ${currentArg2Simple}.`,
+              text: `Pour défendre ce point de vue, nous développerons d'abord le fait que ${cleanThesisClause(currentArg1Simple)}, puis nous verrons pourquoi ${cleanThesisClause(currentArg2Simple)}.`,
             },
             {
               label: 'Annonce structurée',
-              text: `Nous justifierons cette position à travers deux arguments essentiels : d'une part le fait que ${currentArg1Simple}, et d'autre part l'idée que ${currentArg2Simple}.`,
+              text: `Nous justifierons cette position à travers deux arguments essentiels : d'une part le fait que ${cleanThesisClause(currentArg1Simple)}, et d'autre part l'idée que ${cleanThesisClause(currentArg2Simple)}.`,
             },
             {
               label: 'Annonce générale claire',
@@ -1236,15 +1304,25 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
             },
             {
               label: 'Annonce personnelle',
-              text: `Dans les lignes qui suivent, j'expliquerai d'abord pourquoi ${currentArg1Simple}, avant de montrer que ${currentArg2Simple}.`,
+              text: `Dans les lignes qui suivent, j'expliquerai d'abord pourquoi ${cleanThesisClause(currentArg1Simple)}, avant de montrer que ${cleanThesisClause(currentArg2Simple)}.`,
             },
           ];
+
+    const plan =
+      selectedPlan === 'DIALECTIQUE'
+        ? ai?.annoncesPlanDialectique && ai.annoncesPlanDialectique.length > 0
+          ? ai.annoncesPlanDialectique
+          : fallbackPlan
+        : selectedStance === 'A' && ai?.annoncesPlanSimple && ai.annoncesPlanSimple.length > 0
+        ? ai.annoncesPlanSimple
+        : fallbackPlan;
 
     return { accroche, theses, problematique, plan };
   }, [
     isGeneralSociety,
     selectedOeuvre,
     selectedPlan,
+    selectedStance,
     subjectAnalysis,
     sujet,
     oeuvreReadingLabel,
@@ -1353,6 +1431,14 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
   // Modèles d'arguments clairs et bien expliqués en langage simple pour l'Axe 1 et l'Axe 2
   const modelArgsAxe1 = useMemo(() => {
+    if (
+      selectedPlan === 'SIMPLE' &&
+      selectedStance === 'A' &&
+      subjectAnalysis.modelArgsAxe1Simple &&
+      subjectAnalysis.modelArgsAxe1Simple.length > 0
+    ) {
+      return subjectAnalysis.modelArgsAxe1Simple;
+    }
     if (subjectAnalysis.modelArgsAxe1 && subjectAnalysis.modelArgsAxe1.length > 0) {
       return subjectAnalysis.modelArgsAxe1;
     }
@@ -1366,7 +1452,19 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   }, [subjectAnalysis, selectedOeuvre, selectedPlan, selectedStance]);
 
   const modelArgsAxe2 = useMemo(() => {
-    if (subjectAnalysis.modelArgsAxe2 && subjectAnalysis.modelArgsAxe2.length > 0) {
+    if (
+      selectedPlan === 'SIMPLE' &&
+      selectedStance === 'A' &&
+      subjectAnalysis.modelArgsAxe2Simple &&
+      subjectAnalysis.modelArgsAxe2Simple.length > 0
+    ) {
+      return subjectAnalysis.modelArgsAxe2Simple;
+    }
+    if (
+      selectedPlan === 'DIALECTIQUE' &&
+      subjectAnalysis.modelArgsAxe2 &&
+      subjectAnalysis.modelArgsAxe2.length > 0
+    ) {
       return subjectAnalysis.modelArgsAxe2;
     }
     return getModelArgumentsForTheme(
@@ -1393,6 +1491,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   const [openDevConclBank, setOpenDevConclBank] = useState<DevConclField | null>(null);
 
   const devConclBanks = useMemo(() => {
+    const ai = subjectAnalysis.aiChoices;
     const stripLeadConn = (text: string) =>
       text
         .trim()
@@ -1453,7 +1552,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     const m2ExpA = modelArgsAxe2[0]?.explicationSimple ? ensurePeriod(modelArgsAxe2[0].explicationSimple) : '';
     const m2ExpB = modelArgsAxe2[1]?.explicationSimple ? ensurePeriod(modelArgsAxe2[1].explicationSimple) : '';
 
-    const dev1Arg = [
+    const fallbackDev1Arg = [
       { label: 'Formule directe', text: `il est clair que ${baseArg1}.` },
       { label: 'Constat évident', text: `on constate facilement que ${baseArg1}.` },
       {
@@ -1467,7 +1566,16 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       { label: 'Formule nuancée', text: `de nombreuses personnes reconnaissent que ${baseArg1}.` },
     ];
 
-    const dev1Exp = [
+    const dev1Arg =
+      selectedPlan === 'DIALECTIQUE'
+        ? ai?.dev1ArgsDialectique && ai.dev1ArgsDialectique.length > 0
+          ? ai.dev1ArgsDialectique
+          : fallbackDev1Arg
+        : selectedStance === 'A' && ai?.dev1ArgsSimple && ai.dev1ArgsSimple.length > 0
+        ? ai.dev1ArgsSimple
+        : fallbackDev1Arg;
+
+    const fallbackDev1Exp = [
       { label: 'Avec « En effet »', text: `En effet, ${coreExp1}` },
       { label: 'Cause claire', text: `Cela s'explique facilement, car ${coreExp1}` },
       { label: 'Reformulation simple', text: `Autrement dit, ${coreExp1}` },
@@ -1487,7 +1595,16 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       },
     ];
 
-    const dev2Arg =
+    const dev1Exp =
+      selectedPlan === 'DIALECTIQUE'
+        ? ai?.dev1ExpsDialectique && ai.dev1ExpsDialectique.length > 0
+          ? ai.dev1ExpsDialectique
+          : fallbackDev1Exp
+        : selectedStance === 'A' && ai?.dev1ExpsSimple && ai.dev1ExpsSimple.length > 0
+        ? ai.dev1ExpsSimple
+        : fallbackDev1Exp;
+
+    const fallbackDev2Arg =
       selectedPlan === 'DIALECTIQUE'
         ? [
             { label: 'Nuance directe', text: `il faut aussi reconnaître que ${baseArg2}.` },
@@ -1516,7 +1633,16 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
             { label: 'Confirmation solide', text: `cette réalité prouve encore une fois que ${baseArg2}.` },
           ];
 
-    const dev2Exp = [
+    const dev2Arg =
+      selectedPlan === 'DIALECTIQUE'
+        ? ai?.dev2ArgsDialectique && ai.dev2ArgsDialectique.length > 0
+          ? ai.dev2ArgsDialectique
+          : fallbackDev2Arg
+        : selectedStance === 'A' && ai?.dev2ArgsSimple && ai.dev2ArgsSimple.length > 0
+        ? ai.dev2ArgsSimple
+        : fallbackDev2Arg;
+
+    const fallbackDev2Exp = [
       { label: 'Avec « En effet »', text: `En effet, ${coreExp2}` },
       { label: 'Cause claire', text: `Cela se comprend aisément, car ${coreExp2}` },
       { label: 'Reformulation simple', text: `Autrement dit, ${coreExp2}` },
@@ -1536,13 +1662,22 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       },
     ];
 
+    const dev2Exp =
+      selectedPlan === 'DIALECTIQUE'
+        ? ai?.dev2ExpsDialectique && ai.dev2ExpsDialectique.length > 0
+          ? ai.dev2ExpsDialectique
+          : fallbackDev2Exp
+        : selectedStance === 'A' && ai?.dev2ExpsSimple && ai.dev2ExpsSimple.length > 0
+        ? ai.dev2ExpsSimple
+        : fallbackDev2Exp;
+
     const baseSynth = cleanThesisClause(
       subjectAnalysis.syntheseDialectique ||
-        'il faut trouver un juste équilibre entre générosité et prudence'
+        'il faut trouver un juste équilibre entre ces deux points de vue'
     );
     const baseFerme = cleanThesisClause(currentConclusionFerme || currentSimpleAvis);
 
-    const conclPvd =
+    const fallbackConclPvd =
       selectedPlan === 'DIALECTIQUE'
         ? [
             {
@@ -1589,6 +1724,15 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
             },
           ];
 
+    const conclPvd =
+      selectedPlan === 'DIALECTIQUE'
+        ? ai?.conclSynthesesDialectique && ai.conclSynthesesDialectique.length > 0
+          ? ai.conclSynthesesDialectique
+          : fallbackConclPvd
+        : selectedStance === 'A' && ai?.conclSynthesesSimple && ai.conclSynthesesSimple.length > 0
+        ? ai.conclSynthesesSimple
+        : fallbackConclPvd;
+
     const rawOuv = (
       subjectAnalysis.ouvertureDialectique ||
       'comment transmettre ces valeurs essentielles aux jeunes générations ?'
@@ -1598,7 +1742,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       cleanOuv.replace(/^(dès lors|ainsi|alors|on peut donc se demander)[,:\s]*/i, '')
     );
 
-    const conclOuv = [
+    const fallbackConclOuv = [
       {
         label: 'Question adaptée au sujet',
         text: `Dès lors, ${ouvLower}`,
@@ -1621,9 +1765,13 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       },
     ];
 
+    const conclOuv =
+      ai?.conclOuvertures && ai.conclOuvertures.length > 0 ? ai.conclOuvertures : fallbackConclOuv;
+
     return { dev1Arg, dev1Exp, dev2Arg, dev2Exp, conclPvd, conclOuv };
   }, [
     selectedPlan,
+    selectedStance,
     subjectAnalysis,
     currentArg1Simple,
     currentArg2Simple,
@@ -1724,21 +1872,42 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     return parts.join(' ');
   };
 
-  // Génération de 3 séries de 2 variantes (6 reformulations complètes et naturelles par étape),
-  // 100% fidèles au sujet, à l'œuvre et au plan choisi.
-  const generateTwoVariants = (step: EtapeId, forcedBatch?: number) => {
-    const nextBatch =
-      typeof forcedBatch === 'number'
-        ? ((forcedBatch % 3) + 3) % 3
-        : showReformulations && reformulationStep === step
-        ? (reformulationBatch + 1) % 3
-        : 0;
+  // Réinitialiser les compteurs de choix lorsque les propositions du sujet ou le plan changent
+  useEffect(() => {
+    setIntroChoiceIdx({ accroche: 0, theses: 0, problematique: 0, plan: 0 });
+    setDevConclChoiceIdx({
+      dev1Arg: 0,
+      dev1Exp: 0,
+      dev2Arg: 0,
+      dev2Exp: 0,
+      conclPvd: 0,
+      conclOuv: 0,
+    });
+  }, [selectedPlan, selectedStance, subjectAnalysis.aiChoices]);
 
-    setReformulationStep(step);
-    setReformulationBatch(nextBatch);
-    setShowReformulations(true);
-    setSelectedVariante(null);
+  // Construction du brouillon actuel de l'étape pour alimenter la reformulation sur mesure
+  const buildDraftTextForStep = (step: EtapeId): string => {
+    if (step === 'INTRO') return buildCurrentIntroText();
+    if (step === 'DEV_AXE1') {
+      return [dev1Amorce.trim(), dev1Argument.trim(), dev1Explication.trim(), dev1Exemple.trim()]
+        .filter(Boolean)
+        .join(' ');
+    }
+    if (step === 'DEV_AXE2') {
+      return [dev2Amorce.trim(), dev2Argument.trim(), dev2Explication.trim(), dev2Exemple.trim()]
+        .filter(Boolean)
+        .join(' ');
+    }
+    if (step === 'CONCL') {
+      return [conclBilan.trim(), conclPointDeVue.trim(), conclOuverture.trim()]
+        .filter(Boolean)
+        .join(' ');
+    }
+    return '';
+  };
 
+  // Construction locale de secours (utilisée uniquement si le serveur est hors ligne)
+  const buildLocalFallbackPairs = (step: EtapeId): AtelierReformulationPair[] => {
     const theme = subjectAnalysis.themeName;
     const t1 = cleanThesisClause(subjectAnalysis.these1);
     const t1Exp = subjectAnalysis.these1Explication;
@@ -2176,23 +2345,99 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       }
     }
 
-    const activePair = pairs[nextBatch] || pairs[0];
-    if (activePair) {
-      setVarianteA(activePair.textA);
-      setVarianteB(activePair.textB);
-      setVarianteMeta({
-        titleA: activePair.titleA,
-        descA: activePair.descA,
-        titleB: activePair.titleB,
-        descB: activePair.descB,
+    return pairs;
+  };
+
+  // Génération de 3 séries de 2 variantes (6 paragraphes complets et naturels par étape),
+  // rédigés sur mesure pour le sujet exact, l'œuvre et le plan choisi.
+  const generateTwoVariants = async (step: EtapeId, forcedBatch?: number) => {
+    const nextBatch =
+      typeof forcedBatch === 'number'
+        ? ((forcedBatch % 3) + 3) % 3
+        : showReformulations && reformulationStep === step
+        ? (reformulationBatch + 1) % 3
+        : 0;
+
+    setReformulationStep(step);
+    setReformulationBatch(nextBatch);
+    setShowReformulations(true);
+    setSelectedVariante(null);
+
+    const applyPair = (pairsList: AtelierReformulationPair[]) => {
+      const activePair = pairsList[nextBatch] || pairsList[0];
+      if (activePair) {
+        setVarianteA(activePair.textA);
+        setVarianteB(activePair.textB);
+        setVarianteMeta({
+          titleA: activePair.titleA,
+          descA: activePair.descA,
+          titleB: activePair.titleB,
+          descB: activePair.descB,
+        });
+      }
+    };
+
+    const cleanSujet = (sujet || '').trim();
+    const draftText = buildDraftTextForStep(step);
+    const stanceLabel =
+      selectedPlan === 'SIMPLE'
+        ? selectedStance === 'B'
+          ? subjectAnalysis.optionBName || currentSimpleAvis
+          : subjectAnalysis.optionAName || currentSimpleAvis
+        : '';
+
+    const cacheKey = `${cleanSujet}||${selectedOeuvre}||${selectedPlan}||${selectedStance}||${step}||${draftText}`;
+    if (atelierReformulationCache.has(cacheKey)) {
+      setIsLoadingReformulations(false);
+      applyPair(atelierReformulationCache.get(cacheKey)!);
+      return;
+    }
+
+    if (cleanSujet.length < 8) {
+      setIsLoadingReformulations(false);
+      applyPair(buildLocalFallbackPairs(step));
+      return;
+    }
+
+    const reqId = ++reformulationReqIdRef.current;
+    setIsLoadingReformulations(true);
+
+    try {
+      const res = await fetch('/api/reformulate-atelier-step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sujet: cleanSujet,
+          oeuvre: selectedOeuvre,
+          planType: selectedPlan,
+          step,
+          draftText,
+          stanceLabel,
+        }),
       });
+      const data = await res.json().catch(() => null);
+      if (reqId !== reformulationReqIdRef.current) return;
+
+      if (res.ok && data?.success && Array.isArray(data?.pairs) && data.pairs.length > 0) {
+        atelierReformulationCache.set(cacheKey, data.pairs);
+        applyPair(data.pairs);
+      } else {
+        applyPair(buildLocalFallbackPairs(step));
+      }
+    } catch {
+      if (reqId !== reformulationReqIdRef.current) return;
+      applyPair(buildLocalFallbackPairs(step));
+    } finally {
+      if (reqId === reformulationReqIdRef.current) {
+        setIsLoadingReformulations(false);
+      }
     }
   };
 
-  // Actualiser instantanément les 2 variantes si l'élève change d'œuvre ou de plan pendant que la modale est ouverte
+  // Actualiser les variantes si l'élève change d'œuvre ou de plan pendant que la modale est ouverte
   useEffect(() => {
     if (showReformulations && reformulationStep) {
-      generateTwoVariants(reformulationStep, reformulationBatch);
+      void generateTwoVariants(reformulationStep, reformulationBatch);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOeuvre, selectedPlan, selectedStance]);
@@ -2344,7 +2589,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           {isAnalyzingSubject ? (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded border border-amber-300">
               <RefreshCw className="w-3 h-3 animate-spin" />
-              <span>Détection du thème en cours...</span>
+              <span>Préparation des propositions du sujet...</span>
             </span>
           ) : (
             <>
@@ -2396,7 +2641,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
             { id: 'INTRO', label: '2. Introduction', num: '2', desc: selectedPlan === 'DIALECTIQUE' ? '4 étapes (Débat)' : '4 étapes (Thèse affirmée)' },
             { id: 'DEV_AXE1', label: selectedPlan === 'DIALECTIQUE' ? '3. Axe 1 (Thèse)' : '3. Axe 1 (1er Argument)', num: '3', desc: selectedPlan === 'DIALECTIQUE' ? 'Thèse + Exemple lié' : '1er Argument + Exemple lié' },
             { id: 'DEV_AXE2', label: selectedPlan === 'DIALECTIQUE' ? '4. Axe 2 (Antithèse)' : '4. Axe 2 (2ème Argument)', num: '4', desc: selectedPlan === 'DIALECTIQUE' ? 'Nuance + Exemple lié' : '2ème Argument + Exemple lié' },
-            { id: 'CONCL', label: '5. Conclusion', num: '5', desc: selectedPlan === 'DIALECTIQUE' ? 'Bilan + Point de vue' : 'Confirmation tenace (Sans nuance)' },
+            { id: 'CONCL', label: '5. Conclusion', num: '5', desc: selectedPlan === 'DIALECTIQUE' ? 'Bilan + Point de vue' : 'Confirmation ferme (Sans nuance)' },
           ].map((step, idx) => {
             const isCurrent = currentStep === step.id;
             return (
@@ -2478,6 +2723,14 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       {/* 4. CORPS PRINCIPAL DE L'ÉTAPE ACTIVE                     */}
       {/* ======================================================== */}
       <div className="p-5 bg-white">
+        {isAnalyzingSubject && (
+          <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs text-amber-950 font-medium animate-fade-in">
+            <RefreshCw className="w-4 h-4 text-amber-600 animate-spin shrink-0" />
+            <span>
+              Analyse approfondie du sujet et rédaction des propositions personnalisées en cours... Les choix s'actualiseront automatiquement dans un instant.
+            </span>
+          </div>
+        )}
         {/* ======================================================== */}
         {/* ÉTAPE 1 : CHOIX DU PLAN                                  */}
         {/* ======================================================== */}
@@ -2518,7 +2771,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
               <div
                 onClick={() => {
                   setSelectedPlan('DIALECTIQUE');
-                  setDev2Amorce('Cependant, en revanche, ');
+                  setDev2Amorce('Cependant, ');
                   setConclBilan('En définitive, ');
                 }}
                 className={`p-4 rounded-xl border-2 transition cursor-pointer relative ${
@@ -2557,7 +2810,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 onClick={() => {
                   setSelectedPlan('SIMPLE');
                   setDev2Amorce('D\'autre part, ');
-                  setConclBilan('D\'après ce qui précède, je confirme tenacement que ');
+                  setConclBilan('En conclusion, ');
                 }}
                 className={`p-4 rounded-xl border-2 transition cursor-pointer relative ${
                   selectedPlan === 'SIMPLE'
@@ -2583,10 +2836,10 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed font-medium mb-3">
                   Recommandé pour défendre fermement un seul avis (ex : approuver l'un des deux avis du sujet).
-                  Vous développez deux arguments complémentaires (Axe 1 = 1er Argument, Axe 2 = 2ème Argument) sans contradiction, suivis d'une conclusion tenace sans nuance.
+                  Vous développez deux arguments complémentaires (Axe 1 = 1er Argument, Axe 2 = 2ème Argument) sans contradiction, suivis d'une conclusion ferme sans nuance.
                 </p>
                 <div className="text-[11px] font-semibold text-indigo-900 bg-indigo-50 p-2 rounded-lg border border-indigo-200">
-                  Structure : Accroche ➔ Prise de position claire ➔ Problématique ➔ 1er Argument (Axe 1) ➔ 2ème Argument (Axe 2) ➔ Bilan & Confirmation tenace sans nuance.
+                  Structure : Accroche ➔ Prise de position claire ➔ Problématique ➔ 1er Argument (Axe 1) ➔ 2ème Argument (Axe 2) ➔ Bilan & Confirmation ferme sans nuance.
                 </div>
               </div>
             </div>
@@ -2732,7 +2985,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     title="Cliquez pour obtenir une autre reformulation d'accroche"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Autre reformulation ({introChoiceIdx.accroche + 1}/{introBanks.accroche.length})</span>
+                    <span>Autre reformulation ({Math.min(introChoiceIdx.accroche, Math.max(0, introBanks.accroche.length - 1)) + 1}/{introBanks.accroche.length})</span>
                   </button>
                   <button
                     type="button"
@@ -2754,7 +3007,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     const isSelected = introAccroche.trim() === opt.text.trim();
                     return (
                       <button
-                        key={opt.label}
+                        key={opt.label + idx}
                         type="button"
                         onClick={() => {
                           applyIntroBankChoice('accroche', idx);
@@ -2811,7 +3064,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     title="Cliquez pour découvrir une autre formulation"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Autre reformulation ({introChoiceIdx.theses + 1}/{introBanks.theses.length})</span>
+                    <span>Autre reformulation ({Math.min(introChoiceIdx.theses, Math.max(0, introBanks.theses.length - 1)) + 1}/{introBanks.theses.length})</span>
                   </button>
                   <button
                     type="button"
@@ -2833,7 +3086,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     const isSelected = introTheses.trim() === opt.text.trim();
                     return (
                       <button
-                        key={opt.label}
+                        key={opt.label + idx}
                         type="button"
                         onClick={() => {
                           applyIntroBankChoice('theses', idx);
@@ -2886,7 +3139,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     title="Cliquez pour obtenir une autre problématique"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Autre reformulation ({introChoiceIdx.problematique + 1}/{introBanks.problematique.length})</span>
+                    <span>Autre reformulation ({Math.min(introChoiceIdx.problematique, Math.max(0, introBanks.problematique.length - 1)) + 1}/{introBanks.problematique.length})</span>
                   </button>
                   <button
                     type="button"
@@ -2908,7 +3161,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     const isSelected = introProblematique.trim() === opt.text.trim();
                     return (
                       <button
-                        key={opt.label}
+                        key={opt.label + idx}
                         type="button"
                         onClick={() => {
                           applyIntroBankChoice('problematique', idx);
@@ -2961,7 +3214,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     title="Cliquez pour obtenir une autre annonce du plan"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Autre reformulation ({introChoiceIdx.plan + 1}/{introBanks.plan.length})</span>
+                    <span>Autre reformulation ({Math.min(introChoiceIdx.plan, Math.max(0, introBanks.plan.length - 1)) + 1}/{introBanks.plan.length})</span>
                   </button>
                   <button
                     type="button"
@@ -2983,7 +3236,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     const isSelected = introAnnoncePlan.trim() === opt.text.trim();
                     return (
                       <button
-                        key={opt.label}
+                        key={opt.label + idx}
                         type="button"
                         onClick={() => {
                           applyIntroBankChoice('plan', idx);
@@ -3157,14 +3410,14 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                         title="Cliquez pour obtenir une autre reformulation"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>Autre ({devConclChoiceIdx.dev1Arg + 1}/{devConclBanks.dev1Arg.length})</span>
+                        <span>Autre ({Math.min(devConclChoiceIdx.dev1Arg, Math.max(0, devConclBanks.dev1Arg.length - 1)) + 1}/{devConclBanks.dev1Arg.length})</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setOpenDevConclBank((prev) => (prev === 'dev1Arg' ? null : 'dev1Arg'))}
                         className="text-[10px] px-2 py-1 rounded-md bg-indigo-50 text-indigo-900 hover:bg-indigo-100 border border-indigo-200 transition font-semibold flex items-center gap-1 cursor-pointer"
                       >
-                        <span>5 choix</span>
+                        <span>{devConclBanks.dev1Arg.length} choix</span>
                         <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'dev1Arg' ? 'rotate-180' : ''}`} />
                       </button>
                     </div>
@@ -3228,14 +3481,14 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                         title="Cliquez pour obtenir une autre justification"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>Autre ({devConclChoiceIdx.dev1Exp + 1}/{devConclBanks.dev1Exp.length})</span>
+                        <span>Autre ({Math.min(devConclChoiceIdx.dev1Exp, Math.max(0, devConclBanks.dev1Exp.length - 1)) + 1}/{devConclBanks.dev1Exp.length})</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setOpenDevConclBank((prev) => (prev === 'dev1Exp' ? null : 'dev1Exp'))}
                         className="text-[10px] px-2 py-1 rounded-md bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200 transition font-semibold flex items-center gap-1 cursor-pointer"
                       >
-                        <span>5 choix</span>
+                        <span>{devConclBanks.dev1Exp.length} choix</span>
                         <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'dev1Exp' ? 'rotate-180' : ''}`} />
                       </button>
                     </div>
@@ -3394,13 +3647,19 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                   }
                   const cleanAmorce = dev1Amorce.trim();
                   let arg = dev1Argument.trim();
-                  if (/que$/i.test(cleanAmorce)) {
-                    arg = arg.replace(/^(il est clair que|on constate facilement que|il faut rappeler avant tout que|de nombreuses personnes reconnaissent que)\s+/i, '');
+                  const alreadyHasConnector = /^(en premier lieu|d['’]une part|tout d['’]abord|pour commencer|il est indéniable que)/i.test(arg);
+                  let prefix = '';
+                  if (!alreadyHasConnector && cleanAmorce) {
+                    if (/que$/i.test(cleanAmorce)) {
+                      arg = arg.replace(/^(il est clair que|on constate facilement que|il faut rappeler avant tout que|de nombreuses personnes reconnaissent que|il est évident que)\s+/i, '');
+                      prefix = `${cleanAmorce} `;
+                    } else {
+                      prefix = `${cleanAmorce.replace(/[,;:\s]+$/, '')}, `;
+                    }
                   }
-                  const prefix = /que$/i.test(cleanAmorce)
-                    ? `${cleanAmorce} `
-                    : `${cleanAmorce.replace(/[,;:\s]+$/, '')}, `;
-                  const full = `${prefix}${arg} ${dev1Explication.trim()} ${dev1Exemple.trim()}`.replace(/\s+/g, ' ').trim();
+                  const argPunct = /[.!?]$/.test(arg) ? '' : '.';
+                  const expPart = dev1Explication.trim() && dev1Explication.trim() !== 'En effet,' ? dev1Explication.trim() : '';
+                  const full = `${prefix}${arg}${argPunct} ${expPart} ${dev1Exemple.trim()}`.replace(/\s+/g, ' ').trim();
                   handleApplyVariant(full, 'DEV_AXE1');
                 }}
                 className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
@@ -3529,14 +3788,14 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                         title="Cliquez pour obtenir une autre reformulation"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>Autre ({devConclChoiceIdx.dev2Arg + 1}/{devConclBanks.dev2Arg.length})</span>
+                        <span>Autre ({Math.min(devConclChoiceIdx.dev2Arg, Math.max(0, devConclBanks.dev2Arg.length - 1)) + 1}/{devConclBanks.dev2Arg.length})</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setOpenDevConclBank((prev) => (prev === 'dev2Arg' ? null : 'dev2Arg'))}
                         className="text-[10px] px-2 py-1 rounded-md bg-amber-50 text-amber-950 hover:bg-amber-100 border border-amber-200 transition font-semibold flex items-center gap-1 cursor-pointer"
                       >
-                        <span>5 choix</span>
+                        <span>{devConclBanks.dev2Arg.length} choix</span>
                         <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'dev2Arg' ? 'rotate-180' : ''}`} />
                       </button>
                     </div>
@@ -3600,14 +3859,14 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                         title="Cliquez pour obtenir une autre justification"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>Autre ({devConclChoiceIdx.dev2Exp + 1}/{devConclBanks.dev2Exp.length})</span>
+                        <span>Autre ({Math.min(devConclChoiceIdx.dev2Exp, Math.max(0, devConclBanks.dev2Exp.length - 1)) + 1}/{devConclBanks.dev2Exp.length})</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setOpenDevConclBank((prev) => (prev === 'dev2Exp' ? null : 'dev2Exp'))}
                         className="text-[10px] px-2 py-1 rounded-md bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200 transition font-semibold flex items-center gap-1 cursor-pointer"
                       >
-                        <span>5 choix</span>
+                        <span>{devConclBanks.dev2Exp.length} choix</span>
                         <ChevronDown className={`w-3 h-3 transition-transform ${openDevConclBank === 'dev2Exp' ? 'rotate-180' : ''}`} />
                       </button>
                     </div>
@@ -3761,7 +4020,12 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     return;
                   }
                   const cleanAmorce = dev2Amorce.trim().replace(/[,;:\s]+$/, '');
-                  const full = `${cleanAmorce}, ${dev2Argument.trim()} ${dev2Explication.trim()} ${dev2Exemple.trim()}`.replace(/\s+/g, ' ').trim();
+                  const arg = dev2Argument.trim();
+                  const alreadyHasConnector = /^(cependant|en revanche|toutefois|néanmoins|d['’]autre part|en second lieu|par ailleurs|de surcroît|de plus)/i.test(arg);
+                  const prefix = !alreadyHasConnector && cleanAmorce ? `${cleanAmorce}, ` : '';
+                  const argPunct = /[.!?]$/.test(arg) ? '' : '.';
+                  const expPart = dev2Explication.trim() && dev2Explication.trim() !== 'En effet,' ? dev2Explication.trim() : '';
+                  const full = `${prefix}${arg}${argPunct} ${expPart} ${dev2Exemple.trim()}`.replace(/\s+/g, ' ').trim();
                   handleApplyVariant(full, 'DEV_AXE2');
                 }}
                 className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
@@ -3783,13 +4047,13 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <FileCheck2 className="w-4 h-4 text-rose-600" />
                   <span>
-                    Étape 5 : La Conclusion {selectedPlan === 'DIALECTIQUE' ? '(Bilan Synthétique & Prise de Position Nuancée)' : '(Bilan Ferme & Confirmation Tenace du Point de Vue)'}
+                    Étape 5 : La Conclusion {selectedPlan === 'DIALECTIQUE' ? '(Bilan Synthétique & Prise de Position Nuancée)' : '(Bilan Ferme & Confirmation Claire du Point de Vue)'}
                   </span>
                 </h3>
                 <p className="text-xs text-slate-600 mt-0.5 font-medium">
                   {selectedPlan === 'DIALECTIQUE'
                     ? 'La conclusion scelle votre note. Elle résume les deux axes sans contradiction et formule une synthèse équilibrée en langage clair.'
-                    : 'Dans un plan simple, la conclusion ne nuance pas : elle dresse un bilan catégorique des 2 arguments et réaffirme avec ténacité votre position personnelle sans compromis.'}
+                    : 'Dans un plan simple, la conclusion ne nuance pas : elle dresse un bilan clair des 2 arguments et réaffirme avec fermeté votre position personnelle.'}
                 </p>
               </div>
 
@@ -3848,7 +4112,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     title="Cliquez pour obtenir une autre synthèse de conclusion"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Autre reformulation ({devConclChoiceIdx.conclPvd + 1}/{devConclBanks.conclPvd.length})</span>
+                    <span>Autre reformulation ({Math.min(devConclChoiceIdx.conclPvd, Math.max(0, devConclBanks.conclPvd.length - 1)) + 1}/{devConclBanks.conclPvd.length})</span>
                   </button>
                   <button
                     type="button"
@@ -3922,7 +4186,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     title="Cliquez pour obtenir une autre phrase d'ouverture"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Autre reformulation ({devConclChoiceIdx.conclOuv + 1}/{devConclBanks.conclOuv.length})</span>
+                    <span>Autre reformulation ({Math.min(devConclChoiceIdx.conclOuv, Math.max(0, devConclBanks.conclOuv.length - 1)) + 1}/{devConclBanks.conclOuv.length})</span>
                   </button>
                   <button
                     type="button"
@@ -4076,7 +4340,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                     Choisissez votre Variante de Reformulation (6 choix • Série {reformulationBatch + 1}/3)
                   </h4>
                   <p className="text-[11px] text-slate-500">
-                    Cliquez sur « Autres reformulations » ou changez de série pour découvrir 6 formulations complètes différentes.
+                    Cliquez sur « Autres reformulations » ou changez de série pour découvrir 6 formulations complètes différentes adaptées à votre sujet.
                   </p>
                 </div>
               </div>
@@ -4086,8 +4350,9 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                   <button
                     key={bIdx}
                     type="button"
-                    onClick={() => reformulationStep && generateTwoVariants(reformulationStep, bIdx)}
-                    className={`text-[11px] px-2.5 py-1 rounded-md border font-semibold transition cursor-pointer ${
+                    disabled={isLoadingReformulations}
+                    onClick={() => reformulationStep && void generateTwoVariants(reformulationStep, bIdx)}
+                    className={`text-[11px] px-2.5 py-1 rounded-md border font-semibold transition cursor-pointer disabled:opacity-50 ${
                       reformulationBatch === bIdx
                         ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
@@ -4098,13 +4363,14 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                 ))}
                 <button
                   type="button"
+                  disabled={isLoadingReformulations}
                   onClick={() =>
                     reformulationStep &&
-                    generateTwoVariants(reformulationStep, (reformulationBatch + 1) % 3)
+                    void generateTwoVariants(reformulationStep, (reformulationBatch + 1) % 3)
                   }
-                  className="text-[11px] px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold flex items-center gap-1 transition cursor-pointer shadow-2xs"
+                  className="text-[11px] px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold flex items-center gap-1 transition cursor-pointer shadow-2xs"
                 >
-                  <RotateCcw className="w-3 h-3" />
+                  <RotateCcw className={`w-3 h-3 ${isLoadingReformulations ? 'animate-spin' : ''}`} />
                   <span>Autres reformulations</span>
                 </button>
                 <button
@@ -4117,59 +4383,73 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* VARIANTE A */}
-              <div
-                onClick={() => setSelectedVariante('A')}
-                className={`p-4 rounded-xl border-2 transition cursor-pointer ${
-                  selectedVariante === 'A'
-                    ? 'border-blue-500 bg-blue-50 shadow-md ring-2 ring-blue-400/40'
-                    : 'border-slate-200 bg-slate-50/60 hover:border-blue-300 hover:bg-white'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5 leading-snug">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0"></span>
-                    <span>{varianteMeta.titleA}</span>
-                  </span>
-                  {selectedVariante === 'A' && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white shrink-0">Choisie</span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-800 leading-relaxed font-newsreader italic mb-3">
-                  « {varianteA} »
-                </p>
-                <div className="text-[10px] text-slate-500 font-medium">
-                  {varianteMeta.descA}
+            {isLoadingReformulations ? (
+              <div className="py-10 flex flex-col items-center justify-center gap-3 text-center">
+                <RefreshCw className="w-6 h-6 text-amber-600 animate-spin" />
+                <div>
+                  <p className="text-sm font-bold text-slate-800">
+                    Rédaction de 6 propositions sur mesure pour votre sujet...
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Adaptation au plan choisi, à l'œuvre et à votre brouillon en cours.
+                  </p>
                 </div>
               </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* VARIANTE A */}
+                <div
+                  onClick={() => setSelectedVariante('A')}
+                  className={`p-4 rounded-xl border-2 transition cursor-pointer ${
+                    selectedVariante === 'A'
+                      ? 'border-blue-500 bg-blue-50 shadow-md ring-2 ring-blue-400/40'
+                      : 'border-slate-200 bg-slate-50/60 hover:border-blue-300 hover:bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5 leading-snug">
+                      <span className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0"></span>
+                      <span>{varianteMeta.titleA}</span>
+                    </span>
+                    {selectedVariante === 'A' && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white shrink-0">Choisie</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-800 leading-relaxed font-newsreader italic mb-3">
+                    « {varianteA} »
+                  </p>
+                  <div className="text-[10px] text-slate-500 font-medium">
+                    {varianteMeta.descA}
+                  </div>
+                </div>
 
-              {/* VARIANTE B */}
-              <div
-                onClick={() => setSelectedVariante('B')}
-                className={`p-4 rounded-xl border-2 transition cursor-pointer ${
-                  selectedVariante === 'B'
-                    ? 'border-amber-500 bg-amber-50 shadow-md ring-2 ring-amber-400/40'
-                    : 'border-slate-200 bg-slate-50/60 hover:border-amber-300 hover:bg-white'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5 leading-snug">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
-                    <span>{varianteMeta.titleB}</span>
-                  </span>
-                  {selectedVariante === 'B' && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500 text-slate-950 shrink-0">Choisie</span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-800 leading-relaxed font-newsreader italic mb-3">
-                  « {varianteB} »
-                </p>
-                <div className="text-[10px] text-slate-500 font-medium">
-                  {varianteMeta.descB}
+                {/* VARIANTE B */}
+                <div
+                  onClick={() => setSelectedVariante('B')}
+                  className={`p-4 rounded-xl border-2 transition cursor-pointer ${
+                    selectedVariante === 'B'
+                      ? 'border-amber-500 bg-amber-50 shadow-md ring-2 ring-amber-400/40'
+                      : 'border-slate-200 bg-slate-50/60 hover:border-amber-300 hover:bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5 leading-snug">
+                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+                      <span>{varianteMeta.titleB}</span>
+                    </span>
+                    {selectedVariante === 'B' && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500 text-slate-950 shrink-0">Choisie</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-800 leading-relaxed font-newsreader italic mb-3">
+                    « {varianteB} »
+                  </p>
+                  <div className="text-[10px] text-slate-500 font-medium">
+                    {varianteMeta.descB}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
               <button
@@ -4182,7 +4462,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
               <button
                 type="button"
-                disabled={!selectedVariante}
+                disabled={!selectedVariante || isLoadingReformulations}
                 onClick={() => {
                   const activeStep = reformulationStep || currentStep;
                   if (selectedVariante === 'A') handleApplyVariant(varianteA, activeStep);
