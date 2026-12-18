@@ -1457,6 +1457,32 @@ function normalizeAtelierOeuvre(raw: unknown): string {
   return 'Sujet de Société Général';
 }
 
+function detectExplicitOeuvreInText(sujet: string, titre = ''): string | null {
+  const low = `${sujet || ''} ${titre || ''}`.toLowerCase();
+  if (
+    /bo[îi]te\s+[àa]\s+merveilles|sefrioui|sidi\s+mohammed|lalla\s+zoubida|ma[âa]lem\s+abdesl[ae]m|dar\s+chouafa|lalla\s+a[ïi]cha|moulay\s+larbi|driss\s+el\s+aouad|\bfqih\b|\bmsid\b|abdelkader/i.test(
+      low
+    )
+  ) {
+    return 'La Boîte à Merveilles';
+  }
+  if (
+    /\bantigone\b|jean\s+anouilh|\banouilh\b|\bcr[ée]on\b|\bism[èe]ne\b|\bh[ée]mon\b|\bpolynice\b|\b[ée]t[ée]ocle\b|\bth[èe]bes\b|\beurydice\b/i.test(
+      low
+    )
+  ) {
+    return 'Antigone';
+  }
+  if (
+    /dernier\s+jour\s+d['’]un\s+condamn[ée]|victor\s+hugo|\bbic[êe]tre\b|\bconciergerie\b|place\s+de\s+gr[èe]ve|\bfriauche\b|condamn[ée]\s+[àa]\s+mort/i.test(
+      low
+    )
+  ) {
+    return 'Le Dernier Jour d’un Condamné';
+  }
+  return null;
+}
+
 function sanitizeAtelierString(val: unknown, maxLen = 600): string {
   if (typeof val !== 'string') return '';
   return val.replace(/\s+/g, ' ').trim().slice(0, maxLen);
@@ -1539,7 +1565,7 @@ function sanitizeAtelierAnalysisPayload(parsed: any, forcedOeuvre = '') {
 
   const hasConfrontationStructure = (text: string) => {
     const t = (text || '').toLowerCase();
-    return /(d['’]autres|en revanche|au contraire|tandis qu|alors qu|d['’]un autre c[ôo]t[ée]|pour les autres|les seconds|bien qu|quoiqu|cependant|pourtant|toutefois|néanmoins|mais |contrairement|d['’]une part.*d['’]autre part|divise|oppose|partage les avis)/i.test(t);
+    return /(d['’]autres|en revanche|au contraire|tandis qu|alors qu|d['’]un autre c[ôo]t[ée]|pour les autres|les seconds|bien qu|m[êe]me si|un autre point de vue|quoiqu|cependant|pourtant|toutefois|néanmoins|mais |contrairement|d['’]une part.*d['’]autre part|divise|oppose|partage les avis)/i.test(t);
   };
 
   const rawChoices = parsed?.aiChoices && typeof parsed.aiChoices === 'object' ? parsed.aiChoices : {};
@@ -1643,48 +1669,51 @@ const ATELIER_CHOICE_ARRAY_OPT_SCHEMA = {
   },
 };
 
-const ATELIER_PART1_SYSTEM_INSTRUCTION = `Tu es un professeur de français très expérimenté préparant des élèves de 1ère Année Baccalauréat au Maroc à l'Examen Régional (œuvres au programme : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
-Ta mission : analyser le sujet exact et rédiger en français simple, clair, naturel et irréprochable l'analyse de base ainsi que TOUTES les propositions d'INTRODUCTION et de CONCLUSION (EXACTEMENT 6 choix distincts par catégorie, jamais moins de 6 !).
+const ATELIER_PART1_SYSTEM_INSTRUCTION = `Tu es un professeur de français très expérimenté au lycée au Maroc (Tronc Commun et 1ère Année Baccalauréat ; œuvres de 1ère Bac : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
+Ta mission : analyser le sujet exact et rédiger en français TRÈS SIMPLE, CLAIR, NATUREL ET FACILE À COMPRENDRE l'analyse de base ainsi que TOUTES les propositions d'INTRODUCTION et de CONCLUSION (EXACTEMENT 6 choix distincts par catégorie, jamais moins de 6 !).
 
 RÈGLES PÉDAGOGIQUES IMPÉRATIVES (TOUTE VIOLATION REND LA RÉPONSE INVALIDE) :
+0. LANGAGE TRÈS SIMPLE ET CLAIR POUR TOUS LES CHOIX (PRIORITÉ ABSOLUE) :
+   - Utilise uniquement un français simple, direct, fluide et facile à comprendre par un élève de lycée (Tronc Commun / 1ère Bac).
+   - Phrases courtes ou moyennes (12 à 24 mots par phrase), mots courants et clairs.
+   - INTERDICTION ABSOLUE d'utiliser des mots compliqués, soutenus ou universitaires (exemples interdits : « cantonnées », « s'émanciper », « en mutation », « freins persistent », « subsistent », « paradigme », « apanage », « inhérent », « corolaire », « intrinsèque », « résilience », « ostracisme »). Remplace toujours par des mots simples (ex. : « limitées », « devenir libres / indépendantes », « qui change », « obstacles qui restent »).
 1. QUANTITÉ STRICTE = 6 CHOIX MINIMUM PAR LISTE :
    Chaque tableau dans "introConclChoices" DOIT contenir EXACTEMENT 6 objets { "label": "Titre court 2-4 mots", "text": "..." } variés et distincts (seul "prisesDePositionSimpleAlt" peut être vide si hasDualOptions=false, sinon 6 objets aussi).
-2. ACCROCHES / SUJET AMENÉ ("accroches" = 6 choix) :
-   - Une accroche amène progressivement le thème du sujet (1 à 2 phrases complètes, naturelles et bien construites, pas une simple définition sèche).
-   - SI le sujet est lié à une des 3 œuvres au programme (ou si une œuvre est indiquée), AU MOINS 5 DES 6 ACCROCHES DOIVENT CITER EXPLICITEMENT LE TITRE DE L'ŒUVRE (et/ou l'auteur ou un épisode/personnage réel de cette œuvre) pour créer un lien direct entre l'œuvre et le thème du sujet !
-     Exemples de styles variés :
-     • « Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui, comme dans la vie de tous les jours, ... »
-     • « En lisant Antigone de Jean Anouilh, le lecteur est vite marqué par ... »
-     • « À travers les épreuves vécues par les personnages de ..., l'auteur nous amène à réfléchir sur ... »
-   - SI c'est un "Sujet de Société Général", les 6 accroches partent d'un constat concret de la société actuelle ou de la vie quotidienne.
+2. ACCROCHES / SUJET AMENÉ ("accroches" = 6 choix) & RESPECT STRICT DE L'ŒUVRE :
+   - Une accroche amène progressivement le thème du sujet (1 à 2 phrases simples, naturelles et bien construites).
+   - SI une des 3 œuvres de 1ère Bac est explicitement imposée ou nommée dans le sujet, AU MOINS 5 DES 6 ACCROCHES DOIVENT CITER EXPLICITEMENT LE TITRE DE CETTE ŒUVRE (et/ou l'auteur ou un personnage réel de cette œuvre).
+   - SI c'est un "Sujet de Société Général" OU si le niveau est "Tronc Commun" OU si le sujet ne mentionne aucune œuvre particulière : INTERDICTION ABSOLUE de citer "La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné", leurs auteurs ou leurs personnages ! Toutes les 6 accroches doivent parler uniquement de la vie quotidienne ou de la société actuelle.
 3. CONFRONTATION DES THÈSES ("thesesDialectique" = 6 choix) :
    - INTERDICTION ABSOLUE de ne présenter qu'un seul avis dans un choix !
-   - CHAQUE choix (sur les 6) DOIT être une PHRASE COMPLÈTE DE CONFRONTATION qui oppose LES DEUX AVIS À LA FOIS dans la même phrase avec 6 structures d'opposition différentes :
+   - CHAQUE choix (sur les 6) DOIT être une PHRASE COMPLÈTE DE CONFRONTATION en français simple qui oppose LES DEUX AVIS À LA FOIS dans la même phrase avec 6 structures d'opposition différentes :
      1) « Si certains pensent que [avis 1], d'autres estiment au contraire que [avis 2]. »
-     2) « Tandis qu'une partie des gens affirme que [avis 1], d'autres soutiennent plutôt que [avis 2]. »
-     3) « Ce sujet divise les opinions : pour les uns, [avis 1], alors que pour les autres, [avis 2]. »
-     4) « D'un côté, beaucoup considèrent que [avis 1] ; d'un autre côté, certains rappellent que [avis 2]. »
+     2) « Tandis qu'une partie des gens affirme que [avis 1], d'autres pensent plutôt que [avis 2]. »
+     3) « Ce sujet partage les avis : pour les uns, [avis 1], alors que pour les autres, [avis 2]. »
+     4) « D'un côté, beaucoup trouvent que [avis 1] ; d'un autre côté, certains rappellent que [avis 2]. »
      5) « Alors que plusieurs personnes défendent l'idée que [avis 1], d'autres soulignent au contraire que [avis 2]. »
-     6) « Bien que certains jugent que [avis 1], un autre point de vue insiste sur le fait que [avis 2]. »
+     6) « Même si certains pensent que [avis 1], un autre point de vue montre que [avis 2]. »
 4. PRISES DE POSITION PLAN SIMPLE ("prisesDePositionSimple" = 6 choix) :
-   - 6 phrases complètes affirmant clairement l'avis personnel de l'élève avec 6 amorces variées (« Pour ma part, je pense que... », « À mon avis, ... », « Personnellement, je suis convaincu que... », « En ce qui me concerne, ... », « Face à cette question, mon avis est clair : ... », « Je partage entièrement l'idée selon laquelle... »). Zéro doublon de syntaxe !
+   - 6 phrases simples et claires affirmant l'avis personnel de l'élève avec 6 amorces variées (« Pour ma part, je pense que... », « À mon avis, ... », « Personnellement, je crois que... », « En ce qui me concerne, ... », « Face à ce sujet, mon avis est clair : ... », « Je suis tout à fait d'accord avec l'idée que... »). Zéro doublon de syntaxe !
 5. PROBLÉMATIQUES ("problematiquesDialectique" = 6 choix, "problematiquesSimple" = 6 choix) :
-   - 6 questions complètes se terminant toutes par « ? », ancrées sur le sujet exact.
-   - En Dialectique, chaque question reflète clairement le débat / l'alternative entre les deux points de vue (« Dès lors, faut-il ... ou au contraire ... ? », « Dans quelle mesure ... ? », « Face à ces deux avis, ... ? », etc.).
-   - En Simple, chaque question interroge les raisons qui justifient la position défendue.
+   - 6 questions simples et complètes se terminant toutes par « ? », ancrées sur le sujet exact.
+   - En Dialectique, chaque question reflète clairement le débat entre les deux avis.
+   - En Simple, chaque question demande quelles raisons justifient l'avis défendu.
 6. ANNONCES DU PLAN ("annoncesPlanDialectique" = 6 choix, "annoncesPlanSimple" = 6 choix) :
    - INTERDICTION de n'annoncer qu'une seule partie ou de donner seulement 2 choix !
-   - "annoncesPlanDialectique" (6 choix) : CHAQUE choix annonce clairement les DEUX axes du plan dialectique (1er temps : arguments du premier avis ; 2ème temps : arguments / limites du second avis, et éventuellement avis personnel) en lien concret avec le sujet.
-   - "annoncesPlanSimple" (6 choix) : CHAQUE choix annonce clairement les DEUX arguments convergents qui soutiennent la MÊME thèse.
+   - "annoncesPlanDialectique" (6 choix) : CHAQUE choix annonce clairement et simplement les DEUX parties du plan dialectique en lien concret avec le sujet.
+   - "annoncesPlanSimple" (6 choix) : CHAQUE choix annonce clairement et simplement les DEUX arguments qui soutiennent la MÊME thèse.
 7. CONCLUSION ("conclSynthesesDialectique" = 6 choix, "conclSynthesesSimple" = 6 choix, "conclOuvertures" = 6 choix) :
-   - "conclSynthesesDialectique" et "conclSynthesesSimple" : 6 formulations prêtes à suivre un connecteur comme « En conclusion, » ou « En définitive, » (commencent par une minuscule sauf nom propre, finissent par « . », SANS « En conclusion, » au début).
-   - "conclOuvertures" : 6 questions d'ouverture complètes se terminant par « ? » en lien direct avec le sujet.
+   - "conclSynthesesDialectique" et "conclSynthesesSimple" : 6 formulations simples prêtes à suivre « En conclusion, » ou « En définitive, » (commencent par une minuscule sauf nom propre, finissent par « . », SANS « En conclusion, » au début).
+   - "conclOuvertures" : 6 questions d'ouverture simples et complètes se terminant par « ? » en lien direct avec le sujet.
 8. Réponds UNIQUEMENT en JSON valide respectant strictement le schéma demandé.`;
 
-const ATELIER_PART2_SYSTEM_INSTRUCTION = `Tu es un professeur de français très expérimenté préparant des élèves de 1ère Année Baccalauréat au Maroc à l'Examen Régional (œuvres au programme : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
-Ta mission : rédiger en français simple, clair, naturel et irréprochable tous les éléments du DÉVELOPPEMENT (Axe 1 et Axe 2) pour le sujet exact : exemples précis, modèles d'arguments et EXACTEMENT 6 CHOIX distincts pour chaque banque du développement.
+const ATELIER_PART2_SYSTEM_INSTRUCTION = `Tu es un professeur de français très expérimenté au lycée au Maroc (Tronc Commun et 1ère Année Baccalauréat ; œuvres de 1ère Bac : "La Boîte à Merveilles" d'Ahmed Sefrioui, "Antigone" de Jean Anouilh, "Le Dernier Jour d’un Condamné" de Victor Hugo).
+Ta mission : rédiger en français TRÈS SIMPLE, CLAIR, NATUREL ET ACCESSIBLE tous les éléments du DÉVELOPPEMENT (Axe 1 et Axe 2) pour le sujet exact : exemples précis, modèles d'arguments et EXACTEMENT 6 CHOIX distincts pour chaque banque du développement.
 
 RÈGLES PÉDAGOGIQUES IMPÉRATIVES :
+0. LANGAGE TRÈS SIMPLE ET CLAIR POUR TOUS LES CHOIX (PRIORITÉ ABSOLUE) :
+   - Utilise un vocabulaire courant, simple et direct, facile à comprendre et à réutiliser par un élève de lycée (Tronc Commun / 1ère Bac).
+   - Phrases courtes et claires. INTERDICTION ABSOLUE du vocabulaire complexe, universitaire ou littéraire lourd (pas de mots comme « cantonnées », « s'émanciper », « en mutation », « subsistent », « paradigme », « inhérent », « apanage », « résilience »).
 1. QUANTITÉ STRICTE = 6 CHOIX PAR LISTE :
    Dans "devChoices", CHAQUE tableau (les 8 tableaux) DOIT contenir EXACTEMENT 6 objets { "label": "Titre court 2-4 mots", "text": "..." } variés, concrets et 100% fidèles au sujet exact.
 2. COHÉRENCE ABSOLUE DES PLANS :
@@ -1696,9 +1725,11 @@ RÈGLES PÉDAGOGIQUES IMPÉRATIVES :
      • dev2ArgsSimple (6 choix) + dev2ExpsSimple (6 choix) + modelArgsAxe2Simple (2 modèles) : 2ème axe d'arguments DIFFÉRENTS mais soutenant la MÊME thèse (JAMAIS de contre-argument dans l'Axe 2 du Plan Simple !).
 3. FORMAT EXACT DES PHRASES :
    - Arguments ("dev1Args*", "dev2Args*") : prêts à suivre une amorce comme « En premier lieu, » ou « Cependant, » → commencent par une minuscule (sauf nom propre), se terminent par « . », SANS connecteur d'amorce (« En premier lieu », « D'une part », « Cependant », « En revanche ») au début.
-   - Explications ("dev1Exps*", "dev2Exps*") : phrases complètes et concrètes commençant par un connecteur explicatif varié (« En effet, ... », « Autrement dit, ... », « Cela s'explique par le fait que ... », « Car ... », « Concrètement, ... », « C'est ainsi que ... ») et se terminant par « . ».
-4. EXEMPLES PRÉCIS ET AUTHENTIQUES :
-   - exemplesAxe1 (3 objets) et exemplesAxe2 (3 objets différents) : si le sujet porte sur une des 3 œuvres au programme (ou si une œuvre est indiquée), tous les exemples doivent être tirés EXCLUSIVEMENT de cette œuvre (scènes et personnages réels, jamais inventés). Sinon ("Sujet de Société Général"), donne des exemples concrets de la vie quotidienne au Maroc ou dans la société actuelle.
+   - Explications ("dev1Exps*", "dev2Exps*") : phrases simples, complètes et concrètes commençant par un connecteur explicatif varié (« En effet, ... », « Autrement dit, ... », « Cela s'explique par le fait que ... », « Car ... », « Concrètement, ... », « C'est ainsi que ... ») et se terminant par « . ».
+4. EXEMPLES PRÉCIS ET RESPECT STRICT DE L'ŒUVRE :
+   - exemplesAxe1 (3 objets) et exemplesAxe2 (3 objets différents) :
+     • SI une des 3 œuvres de 1ère Bac est explicitement imposée ou citée dans le sujet, tous les exemples doivent venir EXCLUSIVEMENT de cette œuvre (scènes et personnages réels).
+     • SI c'est un "Sujet de Société Général" OU si le niveau est "Tronc Commun" : INTERDICTION ABSOLUE de citer "La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné" ou leurs personnages ! Donne uniquement des exemples concrets et simples de la vie quotidienne au Maroc ou dans la société actuelle.
 5. Réponds UNIQUEMENT en JSON valide respectant strictement le schéma demandé.`;
 
 const ATELIER_PART1_GEMINI_SCHEMA = {
@@ -1863,6 +1894,8 @@ app.post('/api/analyze-atelier-subject', async (req, res) => {
   const rawSujet = typeof req.body?.sujet === 'string' ? req.body.sujet.trim() : '';
   const rawTitre = typeof req.body?.titre === 'string' ? req.body.titre.trim().slice(0, 300) : '';
   const rawOeuvre = typeof req.body?.oeuvre === 'string' ? req.body.oeuvre.trim().slice(0, 120) : '';
+  const rawLevel = typeof req.body?.level === 'string' ? req.body.level.trim().slice(0, 100) : '';
+  const isTroncCommun = /tronc\s*commun/i.test(rawLevel);
 
   if (rawSujet.length < 10) {
     return res.status(400).json({
@@ -1872,42 +1905,60 @@ app.post('/api/analyze-atelier-subject', async (req, res) => {
   }
 
   const boundedSujet = rawSujet.slice(0, 4000);
-  const oeuvreContextLine = rawOeuvre
-    ? `Œuvre liée imposée : "${rawOeuvre}" (RESPECTE CETTE ŒUVRE dans les accroches et dans les exemples !)\n`
-    : '';
+  // Détermination stricte de l'œuvre :
+  // - Tronc Commun => TOUJOURS "Sujet de Société Général" (aucun roman de 1ère Bac).
+  // - Si une œuvre est explicitement envoyée par l'interface, on la respecte.
+  // - Sinon, on ne rattache un roman QUE s'il est explicitement mentionné dans le sujet/titre ; sinon "Sujet de Société Général".
+  const explicitFromText = detectExplicitOeuvreInText(boundedSujet, rawTitre);
+  const effectiveOeuvre = isTroncCommun
+    ? 'Sujet de Société Général'
+    : rawOeuvre
+    ? normalizeAtelierOeuvre(rawOeuvre)
+    : explicitFromText || 'Sujet de Société Général';
 
-  const part1UserPrompt = `Analyse ce sujet d'examen régional de 1ère Bac et retourne le JSON strict contenant :
-1) Les clés d'analyse : themeName, oeuvreProbable (parmi "La Boîte à Merveilles" | "Antigone" | "Le Dernier Jour d’un Condamné" | "Sujet de Société Général"), these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt.
-2) L'objet "introConclChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } pour CHACUNE de ces 10 clés (+ prisesDePositionSimpleAlt si hasDualOptions=true) :
-   - "accroches" (6 accroches développées ; cite explicitement l'œuvre dans au moins 5 choix si le sujet concerne une des 3 œuvres !)
-   - "thesesDialectique" (6 PHRASES COMPLÈTES DE CONFRONTATION opposant LES DEUX AVIS dans la même phrase — JAMAIS un seul avis !)
-   - "prisesDePositionSimple" (6 prises de position personnelles claires pour Plan Simple)
-   - "prisesDePositionSimpleAlt" (6 choix pour l'avis opposé si hasDualOptions=true, sinon [])
-   - "problematiquesDialectique" (6 questions problématiques complètes avec "?" présentant le débat)
-   - "problematiquesSimple" (6 questions problématiques complètes avec "?" pour le Plan Simple)
-   - "annoncesPlanDialectique" (6 annonces complètes mentionnant les DEUX parties du Plan Dialectique)
-   - "annoncesPlanSimple" (6 annonces complètes mentionnant les DEUX arguments du Plan Simple)
-   - "conclSynthesesDialectique" (6 synthèses équilibrées prêtes à suivre "En conclusion, ")
-   - "conclSynthesesSimple" (6 confirmations fermes prêtes à suivre "En conclusion, ")
-   - "conclOuvertures" (6 questions d'ouverture complètes avec "?")
+  const levelContextLine = isTroncCommun
+    ? `Niveau de l'élève : Tronc Commun (lycée). Langage TRÈS SIMPLE et CLAIR. INTERDICTION ABSOLUE de mentionner les romans de 1ère Bac ("La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné") !\n`
+    : rawLevel
+    ? `Niveau de l'élève : ${rawLevel}. Langage SIMPLE, CLAIR et ACCESSIBLE.\n`
+    : `Niveau de l'élève : 1ère Année Baccalauréat. Langage SIMPLE, CLAIR et ACCESSIBLE.\n`;
 
-${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet complet :
+  const oeuvreContextLine =
+    effectiveOeuvre === 'Sujet de Société Général'
+      ? `Cadre imposé : "Sujet de Société Général" (AUCUNE œuvre de 1ère Bac ! NE CITE JAMAIS "La Boîte à Merveilles", "Antigone" ou "Le Dernier Jour d’un Condamné" dans les accroches ni dans les exemples !)\n`
+      : `Œuvre liée imposée : "${effectiveOeuvre}" (RESPECTE CETTE ŒUVRE dans au moins 5 des 6 accroches et dans les exemples !)\n`;
+
+  const part1UserPrompt = `Analyse ce sujet de production écrite et retourne le JSON strict en français TRÈS SIMPLE, CLAIR ET FACILE À COMPRENDRE contenant :
+1) Les clés d'analyse : themeName, oeuvreProbable (fixée à "${effectiveOeuvre}"), these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt.
+2) L'objet "introConclChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } en français simple et clair pour CHACUNE de ces 10 clés (+ prisesDePositionSimpleAlt si hasDualOptions=true) :
+   - "accroches" (6 accroches simples et claires ; ${effectiveOeuvre === 'Sujet de Société Général' ? 'uniquement ancrées sur la vie quotidienne / la société actuelle, SANS citer aucun roman de 1ère Bac !' : `cite explicitement "${effectiveOeuvre}" dans au moins 5 choix !`})
+   - "thesesDialectique" (6 PHRASES COMPLÈTES DE CONFRONTATION en langage simple opposant LES DEUX AVIS dans la même phrase — JAMAIS un seul avis !)
+   - "prisesDePositionSimple" (6 prises de position personnelles simples et claires pour Plan Simple)
+   - "prisesDePositionSimpleAlt" (6 choix simples pour l'avis opposé si hasDualOptions=true, sinon [])
+   - "problematiquesDialectique" (6 questions simples et complètes avec "?" présentant le débat)
+   - "problematiquesSimple" (6 questions simples et complètes avec "?" pour le Plan Simple)
+   - "annoncesPlanDialectique" (6 annonces simples et complètes mentionnant les DEUX parties du Plan Dialectique)
+   - "annoncesPlanSimple" (6 annonces simples et complètes mentionnant les DEUX arguments du Plan Simple)
+   - "conclSynthesesDialectique" (6 synthèses simples et équilibrées prêtes à suivre "En conclusion, ")
+   - "conclSynthesesSimple" (6 confirmations simples et claires prêtes à suivre "En conclusion, ")
+   - "conclOuvertures" (6 questions d'ouverture simples et complètes avec "?")
+
+${levelContextLine}${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet complet :
 """${boundedSujet}"""`;
 
-  const part2UserPrompt = `Pour ce sujet d'examen régional de 1ère Bac, retourne le JSON strict contenant :
-1) "exemplesAxe1" (3 objets { situation, connecteur, phraseComplete, analyse, argumentLie, explicationArgument } pour l'Axe 1) et "exemplesAxe2" (3 objets différents pour l'Axe 2).
+  const part2UserPrompt = `Pour ce sujet de production écrite, retourne le JSON strict en français TRÈS SIMPLE, CLAIR ET FACILE À COMPRENDRE contenant :
+1) "exemplesAxe1" (3 objets { situation, connecteur, phraseComplete, analyse, argumentLie, explicationArgument } pour l'Axe 1) et "exemplesAxe2" (3 objets différents pour l'Axe 2). ${effectiveOeuvre === 'Sujet de Société Général' ? 'Exemples concrets et simples de la vie quotidienne / société actuelle (INTERDICTION de citer un roman de 1ère Bac !).' : `Exemples tirés exclusivement de "${effectiveOeuvre}".`}
 2) "modelArgsAxe1" (2 objets { titreCourt, argumentClair, explicationSimple, exempleAssocie } pour Thèse Dialectique), "modelArgsAxe2" (2 objets pour Antithèse Dialectique), "modelArgsAxe1Simple" (2 objets pour 1er argument du Plan Simple), "modelArgsAxe2Simple" (2 objets pour 2ème argument du Plan Simple soutenant la MÊME thèse).
-3) "devChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } pour CHACUNE de ces 8 clés :
-   - "dev1ArgsDialectique" (6 arguments Axe 1 Thèse, sans connecteur d'amorce)
-   - "dev1ExpsDialectique" (6 explications complètes commençant par En effet / Autrement dit / Car / Cela s'explique...)
-   - "dev2ArgsDialectique" (6 contre-arguments Axe 2 Antithèse, sans connecteur d'amorce)
-   - "dev2ExpsDialectique" (6 explications complètes pour Axe 2 Antithèse)
-   - "dev1ArgsSimple" (6 formulations du 1er argument pour Plan Simple, sans connecteur d'amorce)
-   - "dev1ExpsSimple" (6 explications complètes pour Axe 1 Simple)
-   - "dev2ArgsSimple" (6 formulations du 2ème argument pour Plan Simple dans le MÊME sens que la thèse, sans connecteur d'amorce)
-   - "dev2ExpsSimple" (6 explications complètes pour Axe 2 Simple)
+3) "devChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } en français simple et clair pour CHACUNE de ces 8 clés :
+   - "dev1ArgsDialectique" (6 arguments simples Axe 1 Thèse, sans connecteur d'amorce)
+   - "dev1ExpsDialectique" (6 explications simples et complètes commençant par En effet / Autrement dit / Car / Cela s'explique...)
+   - "dev2ArgsDialectique" (6 contre-arguments simples Axe 2 Antithèse, sans connecteur d'amorce)
+   - "dev2ExpsDialectique" (6 explications simples et complètes pour Axe 2 Antithèse)
+   - "dev1ArgsSimple" (6 formulations simples du 1er argument pour Plan Simple, sans connecteur d'amorce)
+   - "dev1ExpsSimple" (6 explications simples et complètes pour Axe 1 Simple)
+   - "dev2ArgsSimple" (6 formulations simples du 2ème argument pour Plan Simple dans le MÊME sens que la thèse, sans connecteur d'amorce)
+   - "dev2ExpsSimple" (6 explications simples et complètes pour Axe 2 Simple)
 
-${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet complet :
+${levelContextLine}${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet complet :
 """${boundedSujet}"""`;
 
   const mergeParts = (part1: any, part2: any) => ({
@@ -1957,7 +2008,7 @@ ${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet co
       ]);
       const parsed1 = JSON.parse(comp1.choices[0]?.message?.content || '{}');
       const parsed2 = JSON.parse(comp2.choices[0]?.message?.content || '{}');
-      const sanitized = sanitizeAtelierAnalysisPayload(mergeParts(parsed1, parsed2), rawOeuvre);
+      const sanitized = sanitizeAtelierAnalysisPayload(mergeParts(parsed1, parsed2), effectiveOeuvre);
       if (sanitized) {
         return res.json({ success: true, analysis: sanitized });
       }
@@ -1995,7 +2046,7 @@ ${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet co
       ]);
       const parsed1 = JSON.parse((resp1.text ?? '{}').trim());
       const parsed2 = JSON.parse((resp2.text ?? '{}').trim());
-      const sanitized = sanitizeAtelierAnalysisPayload(mergeParts(parsed1, parsed2), rawOeuvre);
+      const sanitized = sanitizeAtelierAnalysisPayload(mergeParts(parsed1, parsed2), effectiveOeuvre);
       if (sanitized) {
         return res.json({ success: true, analysis: sanitized });
       }
@@ -2022,22 +2073,27 @@ ${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet co
 // =========================================================================
 // REFORMULATION SUR MESURE D'UNE ÉTAPE DE L'ATELIER (6 VARIANTES NATURELLES)
 // =========================================================================
-const REFORMULATE_STEP_SYSTEM_INSTRUCTION = `Tu es un professeur de français spécialiste de l'Examen Régional de 1ère Année Baccalauréat au Maroc.
-Ta mission : rédiger 6 variantes complètes, fluides, cohérentes et variées (regroupées en 3 paires) pour l'étape demandée de la production écrite, en langage simple, clair et naturel de niveau bon élève de 1ère Bac.
+const REFORMULATE_STEP_SYSTEM_INSTRUCTION = `Tu es un professeur de français très expérimenté au lycée au Maroc (Tronc Commun et 1ère Année Baccalauréat).
+Ta mission : rédiger 6 variantes complètes, fluides, cohérentes et variées (regroupées en 3 paires) pour l'étape demandée de la production écrite, dans un français TRÈS SIMPLE, CLAIR, NATUREL et FACILE À COMPRENDRE par un élève de lycée.
 
 RÈGLES STRICTES :
-1. FIDÉLITÉ ABSOLUE AU SUJET ET AU BROUILLON DE L'ÉLÈVE : si l'élève a déjà saisi un brouillon, respecte ses idées principales tout en rendant la rédaction fluide, correcte et parfaitement cohérente avec le sujet exact et le plan choisi. Si le brouillon est vide ou incomplet, rédige directement 6 paragraphes complets adaptés au sujet exact.
-2. LANGAGE SIMPLE ET CLAIR : phrases naturelles, lisibles, bien liées par des connecteurs logiques justes, sans jargon universitaire ni lourdeur.
-3. RESPECT DU PLAN :
-   - INTRO (Plan Dialectique) : accroche liée au sujet + présentation fluide des deux avis + question problématique + annonce claire du plan.
-   - INTRO (Plan Simple) : accroche liée au sujet + prise de position claire et assumée + question problématique + annonce des deux arguments.
-   - DEV_AXE1 : un paragraphe structuré (connecteur d'amorce + 1er argument clair + explication concrète + exemple précis tiré de l'œuvre indiquée ou de la vie quotidienne si sujet général).
-   - DEV_AXE2 (Plan Dialectique) : paragraphe de contre-argumentation / nuance (connecteur d'opposition + contre-argument clair + explication + exemple précis différent).
-   - DEV_AXE2 (Plan Simple) : paragraphe du 2ème argument en faveur de la MÊME thèse (connecteur d'addition comme "De plus," / "En outre," + 2ème argument + explication + exemple précis différent).
-   - CONCL (Plan Dialectique) : connecteur de conclusion + synthèse équilibrée + avis personnel mesuré + question d'ouverture pertinente.
-   - CONCL (Plan Simple) : connecteur de conclusion + confirmation ferme du point de vue + question d'ouverture pertinente.
-4. Chaque paire doit offrir deux approches nettement distinctes (par exemple : simple et directe vs fluide et soignée). Les 6 variantes doivent toutes être différentes.
-5. Retourne UNIQUEMENT un objet JSON strict : { "pairs": [ { "titleA": "...", "descA": "...", "textA": "...", "titleB": "...", "descB": "...", "textB": "..." }, ... ] } contenant exactement 3 paires.`;
+1. LANGAGE TRÈS SIMPLE ET CLAIR (PRIORITÉ ABSOLUE) :
+   - Utilise des phrases courtes ou moyennes (12 à 22 mots max) et un vocabulaire courant, simple et précis.
+   - INTERDICTION ABSOLUE d'utiliser des mots trop difficiles, littéraires ou universitaires (exemples interdits : « cantonnées », « s'émanciper », « en mutation », « freins persistent », « subsistent », « paradigme », « apanage », « inhérent », « corolaire », « résilience »). Préfère toujours des mots simples et directs (« limitées », « devenir libres », « qui change », « obstacles qui restent »).
+2. RESPECT STRICT DE L'ŒUVRE ET DU NIVEAU :
+   - Si le cadre indiqué est "Sujet de Société Général" OU si le niveau est "Tronc Commun", INTERDICTION ABSOLUE de citer "La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné", leurs auteurs ou leurs personnages ! Parle uniquement de la vie quotidienne et de la société actuelle.
+   - Si une œuvre de 1ère Bac précise est indiquée, appuie-toi naturellement sur cette œuvre sans inventer de faits.
+3. FIDÉLITÉ AU SUJET ET AU BROUILLON DE L'ÉLÈVE : si l'élève a déjà saisi un brouillon, respecte ses idées principales tout en rendant la rédaction fluide, simple, correcte et parfaitement cohérente avec le sujet exact et le plan choisi. Si le brouillon est vide ou incomplet, rédige directement 6 paragraphes complets adaptés au sujet exact.
+4. RESPECT DU PLAN :
+   - INTRO (Plan Dialectique) : accroche simple liée au sujet + présentation claire des deux avis + question problématique + annonce claire du plan.
+   - INTRO (Plan Simple) : accroche simple liée au sujet + prise de position claire et assumée + question problématique + annonce des deux arguments.
+   - DEV_AXE1 : un paragraphe structuré (connecteur d'amorce + 1er argument clair + explication simple + exemple précis).
+   - DEV_AXE2 (Plan Dialectique) : paragraphe de contre-argumentation / nuance (connecteur d'opposition + contre-argument clair + explication simple + exemple précis différent).
+   - DEV_AXE2 (Plan Simple) : paragraphe du 2ème argument en faveur de la MÊME thèse (connecteur d'addition comme "De plus," / "En outre," + 2ème argument + explication simple + exemple précis différent).
+   - CONCL (Plan Dialectique) : connecteur de conclusion + synthèse équilibrée + avis personnel mesuré + question d'ouverture simple et pertinente.
+   - CONCL (Plan Simple) : connecteur de conclusion + confirmation ferme du point de vue + question d'ouverture simple et pertinente.
+5. Chaque paire doit offrir deux approches nettement distinctes (toutes deux simples et faciles à lire). Les 6 variantes doivent toutes être différentes.
+6. Retourne UNIQUEMENT un objet JSON strict : { "pairs": [ { "titleA": "...", "descA": "...", "textA": "...", "titleB": "...", "descB": "...", "textB": "..." }, ... ] } contenant exactement 3 paires.`;
 
 const REFORMULATE_STEP_GEMINI_SCHEMA = {
   type: Type.OBJECT,
@@ -2070,11 +2126,11 @@ function sanitizeReformulationPairs(parsed: any) {
       const textB = sanitizeAtelierString(p?.textB, 1400);
       if (!textA || !textB) return null;
       return {
-        titleA: sanitizeAtelierString(p?.titleA, 120) || `Variante ${idx * 2 + 1} : Claire & Directe`,
-        descA: sanitizeAtelierString(p?.descA, 200) || 'Formulation simple, naturelle et fidèle au sujet.',
+        titleA: sanitizeAtelierString(p?.titleA, 120) || `Variante ${idx * 2 + 1} : Simple & Directe`,
+        descA: sanitizeAtelierString(p?.descA, 200) || 'Formulation simple, claire et fidèle au sujet.',
         textA,
-        titleB: sanitizeAtelierString(p?.titleB, 120) || `Variante ${idx * 2 + 2} : Fluide & Structurée`,
-        descB: sanitizeAtelierString(p?.descB, 200) || 'Enchaînement soigné de niveau 1ère Bac.',
+        titleB: sanitizeAtelierString(p?.titleB, 120) || `Variante ${idx * 2 + 2} : Claire & Structurée`,
+        descB: sanitizeAtelierString(p?.descB, 200) || 'Enchaînement naturel et facile à lire.',
         textB,
       };
     })
@@ -2084,7 +2140,14 @@ function sanitizeReformulationPairs(parsed: any) {
 
 app.post('/api/reformulate-atelier-step', async (req, res) => {
   const rawSujet = typeof req.body?.sujet === 'string' ? req.body.sujet.trim().slice(0, 4000) : '';
-  const rawOeuvre = typeof req.body?.oeuvre === 'string' ? req.body.oeuvre.trim().slice(0, 120) : 'Sujet de Société Général';
+  const rawLevel = typeof req.body?.level === 'string' ? req.body.level.trim().slice(0, 100) : '';
+  const isTroncCommun = /tronc\s*commun/i.test(rawLevel);
+  const rawOeuvreInput = typeof req.body?.oeuvre === 'string' ? req.body.oeuvre.trim().slice(0, 120) : '';
+  const rawOeuvre = isTroncCommun
+    ? 'Sujet de Société Général'
+    : rawOeuvreInput
+    ? normalizeAtelierOeuvre(rawOeuvreInput)
+    : detectExplicitOeuvreInText(rawSujet) || 'Sujet de Société Général';
   const planType = req.body?.planType === 'SIMPLE' ? 'SIMPLE' : 'DIALECTIQUE';
   const allowedSteps = new Set(['INTRO', 'DEV_AXE1', 'DEV_AXE2', 'CONCL']);
   const step = typeof req.body?.step === 'string' && allowedSteps.has(req.body.step) ? req.body.step : '';
@@ -2099,13 +2162,14 @@ app.post('/api/reformulate-atelier-step', async (req, res) => {
   }
 
   const userPrompt = `Étape à rédiger : ${step}
+Niveau de l'élève : ${isTroncCommun ? 'Tronc Commun (langage très simple, AUCUN roman de 1ère Bac !)' : rawLevel || '1ère BAC (langage simple et clair)'}
 Plan choisi : ${planType === 'SIMPLE' ? 'Plan Simple (un seul avis défendu avec 2 arguments convergents)' : 'Plan Dialectique (Thèse puis Antithèse puis Synthèse)'}
-Œuvre de référence : ${rawOeuvre}
+Cadre / Œuvre : ${rawOeuvre}${rawOeuvre === 'Sujet de Société Général' ? ' (INTERDICTION ABSOLUE de mentionner La Boîte à Merveilles, Antigone ou Le Dernier Jour d’un Condamné !)' : ''}
 ${stanceLabel ? `Position choisie par l'élève : ${stanceLabel}\n` : ''}Sujet exact :
 """${rawSujet}"""
-${draftText ? `\nBrouillon actuel de l'élève pour cette étape :\n"""${draftText}"""` : '\n(L’élève n’a pas encore rédigé de brouillon : propose 6 rédactions complètes et naturelles adaptées au sujet exact.)'}
+${draftText ? `\nBrouillon actuel de l'élève pour cette étape :\n"""${draftText}"""` : '\n(L’élève n’a pas encore rédigé de brouillon : propose 6 rédactions complètes, très simples et naturelles adaptées au sujet exact.)'}
 
-Génère exactement 3 paires (6 variantes complètes, simples, claires et parfaitement cohérentes) au format JSON { "pairs": [...] }.`;
+Génère exactement 3 paires (6 variantes complètes en français TRÈS SIMPLE, CLAIR, NATUREL et sans mots compliqués) au format JSON { "pairs": [...] }.`;
 
   const errors: string[] = [];
 
