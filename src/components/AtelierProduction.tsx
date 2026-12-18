@@ -2139,8 +2139,16 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       const rawExpl = dev1Explication.trim();
       const rawEx = dev1Exemple.trim();
 
-      const coreArg = stripLeadingDevIntro(
-        rawArg || (selectedPlan === 'SIMPLE' ? currentArg1Simple : t1)
+      const lowerFirstArg = (s: string) => {
+        const t = (s || '').trim();
+        if (!t) return '';
+        const properNouns = ['Sidi', 'Lalla', 'Maâlem', 'Rahma', 'Zineb', 'Moulay', 'Abdelkader', 'Fatma', 'Antigone', 'Créon', 'Ismène', 'Hémon', 'Polynice', 'Victor', 'Hugo', 'Ahmed', 'Sefrioui', 'Marie', 'Maroc', 'Fès', 'Bicêtre'];
+        const firstWord = t.split(/[\s',]/)[0] || '';
+        return properNouns.includes(firstWord) ? t : t.charAt(0).toLowerCase() + t.slice(1);
+      };
+
+      const coreArg = lowerFirstArg(
+        stripLeadingDevIntro(rawArg || (selectedPlan === 'SIMPLE' ? currentArg1Simple : t1))
       );
       const finalExpl =
         rawExpl && rawExpl !== 'En effet,' && rawExpl !== 'En effet, '
@@ -2164,36 +2172,42 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         .trim();
       const secondaryEx1 = (rawEx || altEx1 || primaryEx1).replace(/[.,;:]+$/, '').trim();
 
-      const cleanAmorce1 =
-        (dev1Amorce || 'En premier lieu')
-          .replace(/^(en\s+premier\s+lieu,?\s*)+/i, 'En premier lieu')
-          .replace(/[,;:\s]+$/, '')
-          .trim() + ', ';
+      const rawAmorce1Clean = (dev1Amorce || 'En premier lieu')
+        .replace(/^(en\s+premier\s+lieu,?\s*)+/i, 'En premier lieu')
+        .replace(/[,;:\s]+$/, '')
+        .trim();
+      const amorce1EndsWithQue = /\b(que|qu['’])$/i.test(rawAmorce1Clean);
+      const openingSentence1A = amorce1EndsWithQue
+        ? `${rawAmorce1Clean} ${coreArg}.`
+        : `${rawAmorce1Clean}, il est clair que ${coreArg}.`;
+      const openingSentence1F = amorce1EndsWithQue
+        ? `${rawAmorce1Clean} ${coreArg}.`
+        : `${rawAmorce1Clean}, on peut dire que ${coreArg}.`;
 
       pairs = [
         {
           titleA: 'Variante 1 : « Clarté & Simplicité Directe »',
-          descA: 'Structure classique efficace : connecteur, argument net, justification et exemple.',
-          textA: `${cleanAmorce1}il est clair que ${coreArg}. En effet, ${explPeriod} ${primaryEx1}, ce qui montre bien la justesse de cette idée.`,
+          descA: 'Structure simple et directe : connecteur, argument clair, explication et exemple.',
+          textA: `${openingSentence1A} En effet, ${explPeriod} ${primaryEx1}. Cela montre bien la justesse de cette idée.`,
           titleB: 'Variante 2 : « Style Fluide & Équilibré »',
-          descB: 'Formulation naturelle et bien articulée avec mise en valeur de l\'exemple.',
-          textB: `D'une part, on remarque facilement que ${coreArg}. Cela s'explique aisément, car ${explPeriod} ${primaryEx1}, prouvant ainsi la solidité de cet argument.`,
+          descB: 'Formulation naturelle et facile à lire avec mise en valeur de l\'exemple.',
+          textB: `D'une part, on remarque facilement que ${coreArg}. Cela s'explique simplement, car ${explPeriod} ${primaryEx1}. Cet exemple confirme clairement cet argument.`,
         },
         {
           titleA: 'Variante 3 : « Progression Pédagogique »',
-          descA: 'Reformule la justification avec « Autrement dit » pour plus de clarté.',
-          textA: `Tout d'abord, il faut rappeler que ${coreArg}. Autrement dit, ${explPeriod} ${secondaryEx1}. Cet exemple montre concrètement pourquoi cette attitude mérite d'être défendue.`,
-          titleB: 'Variante 4 : « Approche Analytique Naturelle »',
-          descB: 'Enchaînement fluide adapté au niveau 1ère Bac sans lourdeur.',
-          textB: `Pour commencer, de nombreuses personnes reconnaissent que ${coreArg}. En effet, ${explPeriod} C'est ce que l'on observe clairement : ${primaryEx1}.`,
+          descA: 'Reformule l\'explication avec « Autrement dit » pour plus de clarté.',
+          textA: `Tout d'abord, il faut rappeler que ${coreArg}. Autrement dit, ${explPeriod} ${secondaryEx1}. Cet exemple montre concrètement pourquoi cette idée est importante.`,
+          titleB: 'Variante 4 : « Approche Simple & Naturelle »',
+          descB: 'Enchaînement fluide et accessible sans mots compliqués.',
+          textB: `Pour commencer, beaucoup de personnes reconnaissent que ${coreArg}. En effet, ${explPeriod} C'est ce qu'on observe clairement : ${primaryEx1}.`,
         },
         {
           titleA: 'Variante 5 : « Argumentation Soignée »',
-          descA: 'Paragraphe structuré avec clôture synthétique de l\'axe.',
-          textA: `Il est indéniable que ${coreArg}. Car ${explPeriod} ${secondaryEx1}, ce qui confirme sans doute possible la valeur de ce point de vue.`,
+          descA: 'Paragraphe structuré avec phrase de bilan simple.',
+          textA: `Il est évident que ${coreArg}. Car ${explPeriod} ${secondaryEx1}. Cela confirme donc la valeur de ce point de vue.`,
           titleB: 'Variante 6 : « Style Clair & Convaincant »',
-          descB: 'Expression vivante et rigoureuse qui met l\'accent sur le sens humain.',
-          textB: `${cleanAmorce1}on ne peut qu'approuver l'idée selon laquelle ${coreArg}. En effet, ${explPeriod} ${primaryEx1}. On comprend ainsi toute l'importance de ce premier argument.`,
+          descB: 'Expression vivante, claire et bien structurée.',
+          textB: `${openingSentence1F} En effet, ${explPeriod} ${primaryEx1}. On comprend ainsi toute l'importance de ce premier argument.`,
         },
       ];
     } else if (step === 'DEV_AXE2') {
@@ -2201,15 +2215,25 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       const rawExpl = dev2Explication.trim();
       const rawEx = dev2Exemple.trim();
 
+      const lowerFirstArg2 = (s: string) => {
+        const t = (s || '').trim();
+        if (!t) return '';
+        const properNouns = ['Sidi', 'Lalla', 'Maâlem', 'Rahma', 'Zineb', 'Moulay', 'Abdelkader', 'Fatma', 'Antigone', 'Créon', 'Ismène', 'Hémon', 'Polynice', 'Victor', 'Hugo', 'Ahmed', 'Sefrioui', 'Marie', 'Maroc', 'Fès', 'Bicêtre'];
+        const firstWord = t.split(/[\s',]/)[0] || '';
+        return properNouns.includes(firstWord) ? t : t.charAt(0).toLowerCase() + t.slice(1);
+      };
+
       let cleanAmorce2 = (dev2Amorce || (selectedPlan === 'DIALECTIQUE' ? 'Cependant' : "D'autre part")).trim();
       cleanAmorce2 = cleanAmorce2.replace(/^(cependant,?\s*en\s+revanche,?\s*|en\s+revanche,?\s*cependant,?\s*)/i, 'Cependant');
       cleanAmorce2 = cleanAmorce2.replace(/^(d'autre\s+part,?\s*en\s+second\s+lieu,?\s*)/i, "D'autre part");
       cleanAmorce2 = cleanAmorce2.replace(/^(d'autre\s+part,?\s*en\s+revanche,?\s*)/i, "D'autre part");
       cleanAmorce2 = cleanAmorce2.replace(/^(toutefois,?\s*cependant,?\s*)/i, 'Toutefois');
-      cleanAmorce2 = cleanAmorce2.replace(/[,;:\s]+$/, '').trim() + ', ';
+      cleanAmorce2 = cleanAmorce2.replace(/[,;:\s]+$/, '').trim();
+      const amorce2EndsWithQue = /\b(que|qu['’])$/i.test(cleanAmorce2);
+      const cleanAmorce2Comma = `${cleanAmorce2}, `;
 
-      const coreArg2 = stripLeadingDevIntro(
-        rawArg || (selectedPlan === 'DIALECTIQUE' ? t2 : currentArg2Simple)
+      const coreArg2 = lowerFirstArg2(
+        stripLeadingDevIntro(rawArg || (selectedPlan === 'DIALECTIQUE' ? t2 : currentArg2Simple))
       );
       const finalExpl2 =
         rawExpl && rawExpl !== 'En effet,' && rawExpl !== 'En effet, '
@@ -2233,31 +2257,38 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         .trim();
       const secondaryEx2 = (rawEx || altEx2 || primaryEx2).replace(/[.,;:]+$/, '').trim();
 
+      const opening2DialA = amorce2EndsWithQue
+        ? `${cleanAmorce2} ${coreArg2}.`
+        : `${cleanAmorce2Comma}il faut aussi souligner que ${coreArg2}.`;
+      const opening2SimpleA = amorce2EndsWithQue
+        ? `${cleanAmorce2} ${coreArg2}.`
+        : `${cleanAmorce2Comma}il faut ajouter que ${coreArg2}.`;
+
       if (selectedPlan === 'DIALECTIQUE') {
         pairs = [
           {
             titleA: 'Variante 1 : « Nuance Directe & Claire »',
-            descA: 'Transition d\'opposition nette suivie d\'un contre-argument bien justifié.',
-            textA: `${cleanAmorce2}il faut aussi souligner que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui montre qu'on ne peut pas voir les choses d'un seul côté.`,
+            descA: 'Transition d\'opposition nette suivie d\'un contre-argument simple et clair.',
+            textA: `${opening2DialA} En effet, ${expl2Period} ${primaryEx2}. Cela montre qu'on ne peut pas voir les choses d'un seul côté.`,
             titleB: 'Variante 2 : « Style Fluide & Équilibré »',
-            descB: 'Introduit la réserve avec souplesse et rigueur.',
-            textB: `En revanche, on ne peut pas ignorer que ${coreArg2}. Cela se comprend aisément, car ${expl2Period} ${primaryEx2}, prouvant ainsi qu'il est important de tenir compte de cet autre point de vue.`,
+            descB: 'Introduit la réserve avec simplicité et clarté.',
+            textB: `En revanche, on ne peut pas oublier que ${coreArg2}. Cela se comprend facilement, car ${expl2Period} ${primaryEx2}. Il est donc important de tenir compte de cet autre avis.`,
           },
           {
             titleA: 'Variante 3 : « Regard Réaliste »',
             descA: 'Met en avant les limites concrètes avec un langage simple et juste.',
-            textA: `Toutefois, l'expérience quotidienne rappelle que ${coreArg2}. Autrement dit, ${expl2Period} ${secondaryEx2}. Cet exemple illustre bien la nécessité de rester lucide.`,
+            textA: `Toutefois, l'expérience rappelle que ${coreArg2}. Autrement dit, ${expl2Period} ${secondaryEx2}. Cet exemple montre bien qu'il faut rester réaliste.`,
             titleB: 'Variante 4 : « Contre-Argument Structuré »',
-            descB: 'Paragraphe équilibré qui fait parfaitement contraste avec l\'Axe 1.',
-            textB: `Néanmoins, il convient de rester prudent, car ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui explique la méfiance de certaines personnes.`,
+            descB: 'Paragraphe équilibré qui fait bien contraste avec l\'Axe 1.',
+            textB: `Néanmoins, il faut rester prudent, car ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}. C'est ce qui explique la méfiance de certaines personnes.`,
           },
           {
-            titleA: 'Variante 5 : « Nuance Soignée 1ère Bac »',
+            titleA: 'Variante 5 : « Nuance Claire »',
             descA: 'Enchaînement naturel avec conclusion partielle de l\'antithèse.',
-            textA: `D'un autre côté, force est de reconnaître que ${coreArg2}. Car ${expl2Period} ${secondaryEx2}. On voit donc que cette question mérite d'être examinée avec mesure.`,
-            titleB: 'Variante 6 : « Prudence & Discernement »',
+            textA: `D'un autre côté, il faut reconnaître que ${coreArg2}. Car ${expl2Period} ${secondaryEx2}. On voit donc que ce sujet demande de la réflexion.`,
+            titleB: 'Variante 6 : « Prudence & Équilibre »',
             descB: 'Transition douce qui prépare déjà la synthèse de la conclusion.',
-            textB: `${cleanAmorce2}dans la réalité, il arrive que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui montre qu'il faut savoir garder une part de discernement.`,
+            textB: `${cleanAmorce2Comma}dans la réalité, il arrive que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}. Cela montre qu'il faut toujours garder un peu de prudence.`,
           },
         ];
       } else {
@@ -2265,26 +2296,26 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           {
             titleA: 'Variante 1 : « Renforcement Direct »',
             descA: 'Ajoute le 2ème argument en continuité logique avec le premier.',
-            textA: `${cleanAmorce2}il faut ajouter que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui renforce encore davantage notre point de vue.`,
+            textA: `${opening2SimpleA} En effet, ${expl2Period} ${primaryEx2}. Cela renforce encore davantage notre point de vue.`,
             titleB: 'Variante 2 : « Preuve Complémentaire »',
-            descB: 'Consolide la même thèse avec une articulation fluide.',
-            textB: `En second lieu, on remarque aussi que ${coreArg2}. Cela s'explique facilement, car ${expl2Period} ${primaryEx2}, montrant clairement la force de notre avis.`,
+            descB: 'Consolide la même thèse avec une articulation simple et fluide.',
+            textB: `En second lieu, on remarque aussi que ${coreArg2}. Cela s'explique facilement, car ${expl2Period} ${primaryEx2}. Cela montre clairement la force de notre avis.`,
           },
           {
             titleA: 'Variante 3 : « Confirmation Concrète »',
             descA: 'Enchaînement clair avec « Par ailleurs » et exemple illustré.',
-            textA: `Par ailleurs, il est également important de souligner que ${coreArg2}. Autrement dit, ${expl2Period} ${secondaryEx2}. Cet exemple confirme pleinement notre position.`,
-            titleB: 'Variante 4 : « Argumentation Persuasive »',
+            textA: `Par ailleurs, il est aussi important de dire que ${coreArg2}. Autrement dit, ${expl2Period} ${secondaryEx2}. Cet exemple confirme pleinement notre position.`,
+            titleB: 'Variante 4 : « Argumentation Claire »',
             descB: 'Style naturel et convaincant sans lourdeur.',
-            textB: `De plus, l'expérience montre clairement que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}, ce qui prouve une fois de plus la justesse de ce choix.`,
+            textB: `De plus, l'expérience montre clairement que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}. Cela prouve une fois de plus la justesse de ce choix.`,
           },
           {
-            titleA: 'Variante 5 : « Consolidation Soignée »',
+            titleA: 'Variante 5 : « Consolidation Simple »',
             descA: 'Développe le 2ème axe avec cohérence pour préparer une conclusion ferme.',
-            textA: `En outre, cette première idée est confirmée par le fait que ${coreArg2}. Car ${expl2Period} ${secondaryEx2}, ce qui rend cette position encore plus évidente.`,
+            textA: `En outre, cette première idée est confirmée par le fait que ${coreArg2}. Car ${expl2Period} ${secondaryEx2}. Notre avis devient ainsi encore plus clair.`,
             titleB: 'Variante 6 : « Clarté & Cohérence Totale »',
-            descB: 'Formulation limpide et bien reliée à l\'ensemble du devoir.',
-            textB: `${cleanAmorce2}on constate dans la vie de tous les jours que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}. Tous ces éléments vont donc exactement dans le même sens.`,
+            descB: 'Formulation simple et bien reliée à l\'ensemble du devoir.',
+            textB: `${cleanAmorce2Comma}on voit clairement que ${coreArg2}. En effet, ${expl2Period} ${primaryEx2}. Tous ces éléments vont donc exactement dans le même sens.`,
           },
         ];
       }
@@ -2598,6 +2629,11 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
                         role="option"
                         aria-selected={isSelected}
                         onClick={() => {
+                          if (o !== selectedOeuvre) {
+                            setInternalAiAnalysis(null);
+                            setDev1Exemple('');
+                            setDev2Exemple('');
+                          }
                           setSelectedOeuvre(o);
                           setUserOeuvreOverride(o);
                           setAiReanalyzeTick(0);
