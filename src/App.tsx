@@ -467,13 +467,12 @@ export default function App() {
     }
 
     const effectiveLevel = isTroncCommun ? 'Tronc Commun' : filiere;
-    const effectiveOeuvreParam = isTroncCommun
-      ? 'Sujet de Société Général'
-      : activeSubjectItem?.oeuvre || '';
+    // Ne jamais imposer l'œuvre depuis les métadonnées de la bibliothèque :
+    // l'analyse ne rattache un roman QUE s'il est explicitement mentionné dans le texte du sujet !
     const cacheKey = buildAtelierAnalysisCacheKey(
       cleanSujet,
-      activeSubjectItem?.titre,
-      effectiveOeuvreParam,
+      '',
+      '',
       effectiveLevel
     );
     if (validatedSubjectReanalyzeTick === 0 && atelierAiAnalysisCache.has(cacheKey)) {
@@ -496,8 +495,8 @@ export default function App() {
           signal: controller.signal,
           body: JSON.stringify({
             sujet: cleanSujet,
-            titre: activeSubjectItem?.titre || '',
-            oeuvre: effectiveOeuvreParam,
+            titre: '',
+            oeuvre: '',
             level: effectiveLevel,
           }),
         });
@@ -507,7 +506,7 @@ export default function App() {
         if (res.ok && data?.success && data?.analysis) {
           const fullResult: SubjectAnalysis = {
             ...data.analysis,
-            oeuvreProbable: isTroncCommun ? 'Sujet de Société Général' : data.analysis.oeuvreProbable,
+            oeuvreProbable: data.analysis.oeuvreProbable || 'Sujet de Société Général',
             cleanSubject: cleanSujet,
             isAiAnalyzed: true,
           };
@@ -538,8 +537,6 @@ export default function App() {
   }, [
     isSubjectValidated,
     sujet,
-    activeSubjectItem?.titre,
-    activeSubjectItem?.oeuvre,
     isTroncCommun,
     filiere,
     validatedSubjectReanalyzeTick,
@@ -6348,8 +6345,7 @@ export default function App() {
                         <span>Thème détecté :</span>
                         <span className="font-semibold text-slate-900">{validatedSubjectAiAnalysis.themeName}</span>
                       </span>
-                      {!isTroncCommun &&
-                        validatedSubjectAiAnalysis.oeuvreProbable &&
+                      {validatedSubjectAiAnalysis.oeuvreProbable &&
                         validatedSubjectAiAnalysis.oeuvreProbable !== 'Sujet de Société Général' && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
                             <span>Œuvre :</span>
