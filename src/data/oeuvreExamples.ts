@@ -117,7 +117,24 @@ export const CONNECTORS_BY_ROLE: ConnectorCategory[] = [
   },
 ];
 
-// 2. Banques d'Exemples Contextualisés pour chaque Œuvre Intégrale
+// Listes officielles par niveau scolaire (Maroc) — "Sujet de Société Général" toujours en premier par défaut
+export const OEUVRES_1ERE_BAC: string[] = [
+  'Sujet de Société Général',
+  'La Boîte à Merveilles',
+  'Antigone',
+  'Le Dernier Jour d’un Condamné',
+];
+
+export const OEUVRES_TRONC_COMMUN: string[] = [
+  'Sujet de Société Général',
+  'Aux Champs',
+  'La Ficelle',
+  'Le Chevalier double',
+  "La Vénus d'Ille",
+  'Le Bourgeois gentilhomme',
+];
+
+// 2. Banques d'Exemples Contextualisés pour chaque Œuvre Intégrale (1ère Bac & Tronc Commun)
 export const OEUVRES_DATA: Record<
   string,
   {
@@ -512,6 +529,189 @@ export const OEUVRES_DATA: Record<
       },
     ],
   },
+  'Aux Champs': {
+    nom: 'Aux Champs',
+    auteur: 'Guy de Maupassant',
+    genre: 'Nouvelle réaliste (Tronc Commun)',
+    themesCles: [
+      'L\'amour parental face à l\'argent',
+      'La pauvreté et les origines sociales',
+      'L\'éducation et la réussite matérielle',
+      'L\'ingratitude envers les parents',
+    ],
+    exemples: [
+      {
+        id: 'tc-ac-amour-dignite',
+        theme: 'L\'amour parental et la dignité face à l\'argent',
+        argumentLie: 'L\'amour et la dignité d\'une famille valent beaucoup plus que la richesse matérielle.',
+        explicationArgument: 'Un enfant n\'est pas une marchandise qu\'on peut vendre pour améliorer sa situation financière.',
+        keywords: ['argent', 'famille', 'parent', 'dignité', 'amour', 'pauvreté', 'honneur', 'enfant', 'richesse'],
+        connecteur: 'Par exemple,',
+        situation: 'le refus catégorique des Tuvache de vendre leur fils Charlot à Mme d\'Hubières',
+        phraseComplete: 'Par exemple, dans la nouvelle Aux Champs de Guy de Maupassant, les parents Tuvache, bien que très pauvres, refusent avec colère de vendre leur fils Charlot à la riche Mme d\'Hubières, prouvant que l\'amour parental n\'a pas de prix.',
+        analyse: 'Montre que la dignité et l\'affection familiale dépassent l\'intérêt financier.',
+        pole: 'these',
+      },
+      {
+        id: 'tc-ac-argent-reussite',
+        theme: 'L\'attrait de la richesse et l\'ingratitude',
+        argumentLie: 'La pauvreté pousse parfois certains à envier la richesse et à oublier les sacrifices de leurs parents.',
+        explicationArgument: 'Quand l\'argent devient la seule mesure de la réussite, on risque de juger sa famille avec injustice.',
+        keywords: ['argent', 'richesse', 'origine', 'rang social', 'pauvreté', 'ingratitude', 'réussite', 'jalousie', 'travail'],
+        connecteur: 'On le voit aussi dans',
+        situation: 'le retour de Jean Vallin riche et le reproche amer de Charlot à ses parents',
+        phraseComplete: 'On le voit aussi dans Aux Champs de Maupassant : lorsque Jean Vallin, adopté par Mme d\'Hubières, revient riche et élégant au village, Charlot reproche durement à ses parents Tuvache de ne pas l\'avoir vendu pour lui offrir une vie plus facile.',
+        analyse: 'Illustre comment l\'envie matérielle peut faire oublier les sacrifices et l\'amour sincère des parents.',
+        pole: 'antithese',
+      },
+    ],
+  },
+  'La Ficelle': {
+    nom: 'La Ficelle',
+    auteur: 'Guy de Maupassant',
+    genre: 'Nouvelle réaliste (Tronc Commun)',
+    themesCles: [
+      'L\'injustice des rumeurs et de la médisance',
+      'Les apparences trompeuses',
+      'La défense de l\'honneur et de la vérité',
+      'La méfiance dans la société',
+    ],
+    exemples: [
+      {
+        id: 'tc-lf-rumeurs-injustice',
+        theme: 'Le danger des rumeurs et des jugements rapides',
+        argumentLie: 'Juger une personne sur de simples apparences ou sur des rumeurs peut détruire sa vie.',
+        explicationArgument: 'Une fausse accusation se répand très vite et reste difficile à effacer même quand la vérité éclate.',
+        keywords: ['rumeur', 'injustice', 'apparence', 'jugement', 'vérité', 'mensonge', 'médisance', 'réputation', 'honneur', 'loi'],
+        connecteur: 'Par exemple,',
+        situation: 'Maître Hauchecorne accusé à tort d\'avoir volé un portefeuille',
+        phraseComplete: 'Par exemple, dans La Ficelle de Guy de Maupassant, Maître Hauchecorne ramasse simplement un petit bout de ficelle par terre, mais son ennemi Maître Malandain l\'accuse d\'avoir volé un portefeuille : même après le retour du portefeuille, personne ne le croit et il meurt de chagrin.',
+        analyse: 'Prouve combien la médisance et les préjugés peuvent causer une injustice cruelle.',
+        pole: 'these',
+      },
+      {
+        id: 'tc-lf-mefiance-orgueil',
+        theme: 'La crainte du regard des autres',
+        argumentLie: 'La peur du regard des autres pousse parfois à cacher des gestes simples, ce qui crée des malentendus.',
+        explicationArgument: 'Se cacher par honte ou par orgueil peut éveiller les soupçons de ceux qui observent.',
+        keywords: ['honte', 'orgueil', 'regard', 'apparence', 'malentendu', 'soupçon', 'société', 'comportement'],
+        connecteur: 'C\'est ce que montre',
+        situation: 'la honte de Maître Hauchecorne qui cache sa ficelle en voyant Maître Malandain',
+        phraseComplete: 'C\'est ce que montre l\'attitude de Maître Hauchecorne dans La Ficelle : par honte d\'être vu en train de ramasser un bout de ficelle par son rival, il cache vite son geste, ce qui fait croire à tout le village qu\'il est coupable.',
+        analyse: 'Montre que le souci excessif des apparences peut parfois se retourner contre soi.',
+        pole: 'antithese',
+      },
+    ],
+  },
+  'Le Chevalier double': {
+    nom: 'Le Chevalier double',
+    auteur: 'Théophile Gautier',
+    genre: 'Nouvelle fantastique (Tronc Commun)',
+    themesCles: [
+      'La lutte intérieure entre le bien et le mal',
+      'La maîtrise de soi et le courage moral',
+      'Le poids du destin et la liberté personnelle',
+    ],
+    exemples: [
+      {
+        id: 'tc-cd-lutte-bien-mal',
+        theme: 'Le courage de vaincre ses propres défauts',
+        argumentLie: 'Chaque personne porte en elle des qualités et des défauts, mais elle peut choisir le bien grâce à son courage.',
+        explicationArgument: 'Se battre contre sa colère et ses mauvais penchants permet de devenir une personne meilleure.',
+        keywords: ['bien', 'mal', 'courage', 'maîtrise', 'colère', 'choix', 'liberté', 'destin', 'volonté', 'changement', 'progrès'],
+        connecteur: 'Par exemple,',
+        situation: 'Oluf qui combat et vainc son double maléfique à l\'étoile rouge',
+        phraseComplete: 'Par exemple, dans Le Chevalier double de Théophile Gautier, le jeune Oluf affronte courageusement son double maléfique à l\'étoile rouge pour mériter l\'amour de Brenda : en le battant, il prouve qu\'on peut vaincre sa part sombre par la volonté.',
+        analyse: 'Montre que le courage moral permet de maîtriser ses défauts et de choisir le bien.',
+        pole: 'these',
+      },
+      {
+        id: 'tc-cd-dualite-faiblesse',
+        theme: 'La difficulté de lutter contre ses mauvais penchants',
+        argumentLie: 'Les défauts intérieurs et les mauvaises influences peuvent longtemps empêcher une personne d\'être heureuse.',
+        explicationArgument: 'Quand la colère ou la violence prend le dessus, on fait souffrir les autres et on reste isolé.',
+        keywords: ['colère', 'violence', 'isolement', 'solitude', 'défaut', 'influence', 'peur', 'mal'],
+        connecteur: 'Comme on le voit dans',
+        situation: 'la jeunesse troublée d\'Oluf rejeté à cause de son caractère violent',
+        phraseComplete: 'Comme on le voit dans Le Chevalier double, tant qu\'Oluf se laisse dominer par l\'influence de l\'étoile rouge, il se montre dur et imprévisible, ce qui éloigne les autres de lui et le rend malheureux.',
+        analyse: 'Illustre les conséquences négatives quand on ne maîtrise pas ses mauvais penchants.',
+        pole: 'antithese',
+      },
+    ],
+  },
+  "La Vénus d'Ille": {
+    nom: "La Vénus d'Ille",
+    auteur: 'Prosper Mérimée',
+    genre: 'Nouvelle fantastique (Tronc Commun)',
+    themesCles: [
+      'Le mariage d\'intérêt face à l\'amour sincère',
+      'La raison face à la superstition',
+      'L\'orgueil et le manque de respect',
+    ],
+    exemples: [
+      {
+        id: 'tc-vi-mariage-interet',
+        theme: 'Les dangers du mariage d\'intérêt et du matérialisme',
+        argumentLie: 'Privilégier uniquement l\'argent et l\'intérêt personnel dans ses choix détruit la sincérité des relations.',
+        explicationArgument: 'Une union ou une relation fondée seulement sur la fortune manque de respect et finit souvent mal.',
+        keywords: ['argent', 'intérêt', 'mariage', 'amour', 'orgueil', 'matérialisme', 'respect', 'richesse', 'famille'],
+        connecteur: 'Par exemple,',
+        situation: 'Alphonse de Peyrehorade qui se marie surtout pour la dot de Mlle de Puygarrig',
+        phraseComplete: 'Par exemple, dans La Vénus d\'Ille de Prosper Mérimée, Alphonse se soucie davantage de la dot de sa fiancée et de sa partie de jeu que d\'elle, allant jusqu\'à oublier sa bague au doigt de la statue de bronze : son manque de sérieux mène au drame.',
+        analyse: 'Montre que le matérialisme et le manque de respect envers les engagements ont de graves conséquences.',
+        pole: 'these',
+      },
+      {
+        id: 'tc-vi-raison-superstition',
+        theme: 'L\'esprit rationnel face à la superstition',
+        argumentLie: 'Face aux événements étranges ou difficiles, il faut garder son calme et utiliser la raison plutôt que la peur.',
+        explicationArgument: 'La superstition empêche d\'analyser les faits avec lucidité.',
+        keywords: ['raison', 'superstition', 'peur', 'croyance', 'science', 'vérité', 'doute'],
+        connecteur: 'C\'est ce que montre',
+        situation: 'le narrateur rationnel face aux peurs des habitants d\'Ille autour de la statue',
+        phraseComplete: 'C\'est ce que montre le narrateur dans La Vénus d\'Ille : alors que les habitants attribuent tous les malheurs à une malédiction de la statue de Vénus, il essaie d\'abord de chercher des explications logiques et raisonnables.',
+        analyse: 'Valorise l\'esprit critique et le recours à la raison face aux croyances irrationnelles.',
+        pole: 'antithese',
+      },
+    ],
+  },
+  'Le Bourgeois gentilhomme': {
+    nom: 'Le Bourgeois gentilhomme',
+    auteur: 'Molière',
+    genre: 'Comédie-ballet (Tronc Commun)',
+    themesCles: [
+      'Les origines sociales, le rang social et le snobisme',
+      'Les apparences et l\'hypocrisie',
+      'La flatterie et l\'abus de confiance',
+      'Le mariage, l\'argent et le mérite personnel',
+    ],
+    exemples: [
+      {
+        id: 'tc-bg-origines-merite',
+        theme: 'L\'absurdité de juger les gens par leurs origines ou leur rang social',
+        argumentLie: 'Se vanter d\'un rang social élevé ou mépriser les origines modestes est ridicule et injuste.',
+        explicationArgument: 'La vraie valeur d\'une personne vient de son honnêteté et de son mérite, pas de son nom de famille.',
+        keywords: ['origine', 'rang social', 'nom de famille', 'famille', 'métier', 'noble', 'apparence', 'intérêt', 'mérite', 'travail', 'argent', 'snobisme', 'hypocrisie', 'justice'],
+        connecteur: 'Par exemple,',
+        situation: 'Monsieur Jourdain qui refuse le mariage de sa fille Lucile avec Cléonte parce qu\'il n\'est pas noble',
+        phraseComplete: 'Par exemple, dans Le Bourgeois gentilhomme de Molière, Monsieur Jourdain a honte de ses origines de commerçant et refuse de donner sa fille Lucile à l\'honnête Cléonte uniquement parce qu\'il n\'est pas noble, alors que sa femme Madame Jourdain défend le mérite et la sincérité.',
+        analyse: 'Dénonce clairement le snobisme et prouve que la valeur personnelle compte plus que les origines sociales.',
+        pole: 'these',
+      },
+      {
+        id: 'tc-bg-profiteurs-flatterie',
+        theme: 'L\'usage abusif du nom et du rang pour défendre ses intérêts',
+        argumentLie: 'Certaines personnes profitent de leur titre ou de leur rang social pour obtenir de l\'argent et des privilèges sans effort.',
+        explicationArgument: 'S\'appuyer sur un titre au lieu de son travail honnête favorise la manipulation et l\'injustice.',
+        keywords: ['intérêt', 'profiter', 'privilège', 'titre', 'rang social', 'flatterie', 'argent', 'tromperie', 'manipulation', 'injustice', 'loi', 'travail'],
+        connecteur: 'On le voit aussi avec',
+        situation: 'le comte Dorante qui utilise son titre de noble pour soutirer de l\'argent à Monsieur Jourdain',
+        phraseComplete: 'On le voit aussi avec le comte Dorante dans Le Bourgeois gentilhomme : il utilise son titre de noblesse et de faux compliments pour emprunter sans cesse de l\'argent à Monsieur Jourdain sans jamais le rembourser.',
+        analyse: 'Montre comment se servir de son statut social pour défendre ses intérêts personnels est malhonnête.',
+        pole: 'antithese',
+      },
+    ],
+  },
 };
 
 // 3. FONCTION DE CORRESPONDANCE DYNAMIQUE : TROUVE LES EXEMPLES QUI SUIVENT L'ARGUMENT DU CANDIDAT
@@ -528,7 +728,7 @@ export function findExamplesMatchingArgument(
   oeuvreName: string,
   pole: 'these' | 'antithese' | 'both' = 'both'
 ): MatchingResult {
-  const oeuvre = OEUVRES_DATA[oeuvreName] || OEUVRES_DATA['La Boîte à Merveilles'];
+  const oeuvre = OEUVRES_DATA[oeuvreName] || OEUVRES_DATA['Sujet de Société Général'];
   const allExamples = oeuvre.exemples;
 
   if (!argumentText || argumentText.trim().length < 3) {
