@@ -1,13 +1,28 @@
+export type CurriculumOeuvre =
+  | 'La Boîte à Merveilles'
+  | 'Antigone'
+  | 'Le Dernier Jour d’un Condamné'
+  | 'Aux Champs'
+  | 'La Ficelle'
+  | 'Le Chevalier double'
+  | "La Vénus d'Ille"
+  | 'Le Bourgeois gentilhomme'
+  | 'Sujet de Société Général';
+
+export type SubjectNiveau = '1ère Bac' | 'Tronc Commun';
+
 export interface RegionalSubject {
   id: string;
   titre: string;
-  oeuvre: 'La Boîte à Merveilles' | 'Antigone' | 'Le Dernier Jour d’un Condamné' | 'Sujet de Société Général';
+  oeuvre: CurriculumOeuvre;
+  niveau?: SubjectNiveau;
   region: string;
   annee: string;
   session: 'Session Normale' | 'Session de Rattrapage';
   consigne: string;
   typePlanSuggere?: 'Plan Simple' | 'Plan Dialectique' | 'Plan Analytique';
   conseilsEnseignant?: string;
+  dateAjout?: string;
   sourceEnseignant?: boolean;
   isModifiedByTeacher?: boolean;
   isDeleted?: boolean;
@@ -228,5 +243,200 @@ Justifiez votre position par des arguments concrets et des exemples vécus dans 
 Partagez-vous ce constat ? Rédigez un texte argumentatif d’une vingtaine de lignes où vous présenterez votre analyse ainsi que des solutions concrètes pour réconcilier technologie et communication familiale.`,
     typePlanSuggere: 'Plan Analytique',
     conseilsEnseignant: "Développez la progression analytique : causes (hyperconnexion), impacts (rupture relationnelle) et solutions (moments d'échange partagés).",
+  },
+];
+
+export const TRONC_COMMUN_OEUVRE_SET = new Set<string>([
+  'Aux Champs',
+  'La Ficelle',
+  'Le Chevalier double',
+  "La Vénus d'Ille",
+  'Le Bourgeois gentilhomme',
+]);
+
+export function getSubjectNiveau(subject: Pick<RegionalSubject, 'niveau' | 'oeuvre' | 'id'>): SubjectNiveau {
+  if (subject.niveau === 'Tronc Commun') return 'Tronc Commun';
+  if (subject.niveau === '1ère Bac') return '1ère Bac';
+  if (TRONC_COMMUN_OEUVRE_SET.has(subject.oeuvre)) return 'Tronc Commun';
+  if (subject.id && subject.id.startsWith('tc-')) return 'Tronc Commun';
+  return '1ère Bac';
+}
+
+export const DEFAULT_TRONC_COMMUN_SUBJECTS: RegionalSubject[] = [
+  {
+    id: 'tc-aux-champs-argent-amour',
+    titre: "L'amour familial face à l'argent et à la richesse matérielle",
+    oeuvre: 'Aux Champs',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Dans la nouvelle réaliste Aux Champs de Guy de Maupassant, les Tuvache refusent avec indignation de confier leur fils Charlot à Mme d'Hubières contre de l'argent, tandis que leurs voisins, les Vallin, acceptent de céder leur fils Jean pour sortir de la misère.
+
+Pensez-vous que la richesse matérielle peut remplacer l'affection des parents, ou l'amour familial reste-t-il le bien le plus précieux ?
+
+Rédigez un texte argumentatif d'une quinzaine de lignes dans lequel vous présentez votre point de vue à l'aide d'arguments clairs et d'exemples précis.`,
+    typePlanSuggere: 'Plan Dialectique',
+    conseilsEnseignant: "Confrontez la dignité et l'attachement affectif des Tuvache au choix pragmatique des Vallin, poussés par la pauvreté.",
+  },
+  {
+    id: 'tc-aux-champs-jalousie-ingratitude',
+    titre: "La jalousie entre voisins et l'ingratitude des enfants envers leurs parents",
+    oeuvre: 'Aux Champs',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `À la fin de la nouvelle Aux Champs de Guy de Maupassant, Charlot reproche violemment à ses parents pauvres de ne pas l'avoir « vendu » comme son voisin Jean Vallin, revenu riche et élégant au village.
+
+Que pensez-vous du comportement de Charlot envers ses parents qui l'ont élevé malgré leur pauvreté ?
+
+Exprimez votre point de vue dans un texte argumentatif bien organisé d'une quinzaine de lignes, appuyé par des arguments solides et des exemples précis.`,
+    typePlanSuggere: 'Plan Simple',
+    conseilsEnseignant: "Montrez l'injustice de l'ingratitude de Charlot et l'importance de la reconnaissance envers les sacrifices des parents.",
+  },
+  {
+    id: 'tc-la-ficelle-rumeur-prejuges',
+    titre: "Les dangers de la rumeur, des préjugés et de la calomnie en société",
+    oeuvre: 'La Ficelle',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Dans La Ficelle de Guy de Maupassant, Maître Hauchecorne ramasse simplement un bout de ficelle sur la place du marché, mais la jalousie de Maître Malandain et les rumeurs des villageois de Goderville le font passer pour un voleur jusqu'à sa mort.
+
+Partagez-vous l'idée que les rumeurs et les jugements hâtifs peuvent détruire la vie d'une personne innocente ?
+
+Développez votre point de vue dans un texte argumentatif d'une quinzaine de lignes illustré d'arguments pertinents et d'exemples précis.`,
+    typePlanSuggere: 'Plan Simple',
+    conseilsEnseignant: "Appuyez-vous sur le calvaire de Maître Hauchecorne, même après la restitution du portefeuille par Marius Paumelle, pour dénoncer la médisance.",
+  },
+  {
+    id: 'tc-la-ficelle-apparences-jugement',
+    titre: "Faut-il juger les gens sur les apparences ou sur les preuves réelles ?",
+    oeuvre: 'La Ficelle',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Dans La Ficelle, les habitants de Goderville refusent de croire Maître Hauchecorne parce qu'il a la réputation d'être rusé et économe, et ils se fient aux apparences plutôt qu'à la vérité.
+
+Certains estiment qu'il est naturel de juger les personnes d'après leur réputation ou leur apparence ; d'autres affirment qu'il faut toujours vérifier les faits avant de condamner quelqu'un.
+
+Quelle position partagez-vous ? Rédigez un texte argumentatif structuré d'une quinzaine de lignes.`,
+    typePlanSuggere: 'Plan Dialectique',
+    conseilsEnseignant: "Opposez le poids des premières impressions au devoir de justice, de prudence et de vérification des preuves.",
+  },
+  {
+    id: 'tc-chevalier-double-volonte-destin',
+    titre: "La lutte entre le bien et le mal : peut-on vaincre ses défauts par la volonté ?",
+    oeuvre: 'Le Chevalier double',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Dans la nouvelle fantastique Le Chevalier double de Théophile Gautier, le jeune Oluf porte en lui deux tendances opposées, mais il finit par vaincre son double maléfique à l'étoile rouge grâce à son courage et à l'amour de Brenda.
+
+Pensez-vous que le caractère d'un individu est fixé dès la naissance, ou chacun peut-il changer et devenir meilleur grâce à ses efforts et à sa volonté ?
+
+Présentez votre réflexion dans un texte argumentatif d'une quinzaine de lignes étayé d'arguments et d'exemples précis.`,
+    typePlanSuggere: 'Plan Dialectique',
+    conseilsEnseignant: "Montrez comment le combat symbolique d'Oluf contre le chevalier à l'étoile rouge prouve que la volonté et l'effort triomphent des mauvais penchants.",
+  },
+  {
+    id: 'tc-chevalier-double-entourage-influence',
+    titre: "L'influence de l'amour et des bonnes fréquentations sur le comportement d'un jeune",
+    oeuvre: 'Le Chevalier double',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Dans Le Chevalier double de Théophile Gautier, la rencontre avec la douce Brenda pousse Oluf à se dépasser et à chasser définitivement sa part sombre et violente.
+
+Croyez-vous que les bonnes fréquentations et le soutien des proches peuvent transformer positivement le comportement d'une personne ?
+
+Rédigez un texte argumentatif clair d'une quinzaine de lignes en appuyant votre avis par des arguments et des exemples précis.`,
+    typePlanSuggere: 'Plan Simple',
+    conseilsEnseignant: "Mettez en valeur le rôle positif de Brenda et de la bienveillance des proches dans la transformation morale d'un jeune.",
+  },
+  {
+    id: 'tc-venus-ille-mariage-interet',
+    titre: "Le mariage d'intérêt matériel face au mariage fondé sur l'amour",
+    oeuvre: "La Vénus d'Ille",
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Dans la nouvelle fantastique La Vénus d'Ille de Prosper Mérimée, le jeune Alphonse de Peyrehorade s'intéresse davantage à la dot et à la richesse de Mlle de Puygarrig qu'à ses qualités humaines.
+
+Pour certains, la situation financière est le critère le plus important pour réussir un mariage ; pour d'autres, l'amour, le respect et l'entente comptent avant tout.
+
+Exposez votre point de vue dans un texte argumentatif d'une quinzaine de lignes, enrichi d'arguments solides et d'exemples précis.`,
+    typePlanSuggere: 'Plan Dialectique',
+    conseilsEnseignant: "Comparez la recherche de sécurité matérielle incarnée par Alphonse de Peyrehorade à la solidité d'une union fondée sur l'affection et le respect.",
+  },
+  {
+    id: 'tc-bourgeois-gentilhomme-apparences',
+    titre: "L'obsession des apparences et le désir de paraître ce que l'on n'est pas",
+    oeuvre: 'Le Bourgeois gentilhomme',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Dans la comédie-ballet Le Bourgeois gentilhomme de Molière, Monsieur Jourdain dépense sa fortune et se rend ridicule en voulant absolument imiter les nobles, ce qui permet à des profiteurs comme Dorante de l'exploiter.
+
+De nos jours encore, de nombreuses personnes cherchent à impressionner les autres par le luxe et les apparences au lieu de rester elles-mêmes.
+
+Que pensez-vous de cette attitude ? Rédigez un texte argumentatif d'une quinzaine de lignes avec des arguments clairs et des exemples précis.`,
+    typePlanSuggere: 'Plan Simple',
+    conseilsEnseignant: "Illustrez votre avis avec la naïveté de Monsieur Jourdain face à Dorante et la cérémonie du Mamamouchi, en valorisant la simplicité et l'authenticité.",
+  },
+  {
+    id: 'tc-bourgeois-gentilhomme-choix-parents',
+    titre: "Les parents doivent-ils imposer leur choix dans l'avenir et le mariage de leurs enfants ?",
+    oeuvre: 'Le Bourgeois gentilhomme',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Dans Le Bourgeois gentilhomme de Molière, Monsieur Jourdain refuse de donner sa fille Lucile en mariage à Cléonte sous prétexte qu'il n'est pas noble, malgré l'opposition pleine de bon sens de Madame Jourdain.
+
+Pensez-vous que les parents doivent décider seuls de l'avenir de leurs enfants, ou doivent-ils écouter leurs choix et privilégier leur bonheur ?
+
+Développez votre point de vue dans un texte argumentatif organisé d'une quinzaine de lignes.`,
+    typePlanSuggere: 'Plan Dialectique',
+    conseilsEnseignant: "Confrontez l'entêtement autoritaire de Monsieur Jourdain au dialogue raisonnable défendu par Madame Jourdain et à l'honnêteté de Cléonte.",
+  },
+  {
+    id: 'tc-societe-lecture-smartphones',
+    titre: "La place de la lecture et des livres à l'ère du smartphone et des réseaux sociaux",
+    oeuvre: 'Sujet de Société Général',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Aujourd'hui, de nombreux jeunes lycéens préfèrent passer leur temps libre sur les réseaux sociaux et les vidéos courtes plutôt que de lire des livres.
+
+Certains affirment que la lecture papier est dépassée grâce à Internet ; d'autres estiment que les livres restent indispensables pour développer sa culture, son imagination et sa maîtrise de la langue.
+
+Partagez-vous ce second point de vue ? Rédigez un texte argumentatif d'une quinzaine de lignes appuyé d'arguments et d'exemples tirés de la vie quotidienne.`,
+    typePlanSuggere: 'Plan Dialectique',
+    conseilsEnseignant: "Comparez la rapidité des outils numériques aux bienfaits durables de la lecture sur le vocabulaire, la concentration et l'esprit critique.",
+  },
+  {
+    id: 'tc-societe-vivre-ensemble-lycee',
+    titre: "Le respect, la tolérance et l'entraide au sein du lycée",
+    oeuvre: 'Sujet de Société Général',
+    niveau: 'Tronc Commun',
+    region: 'Programme Tronc Commun',
+    annee: '2026',
+    session: 'Session Normale',
+    consigne: `Dans certains établissements scolaires, les moqueries, le manque de respect ou l'indifférence entre camarades nuisent à l'ambiance de classe et à la réussite des élèves.
+
+Quelles sont, selon vous, les causes de ces comportements et quelles solutions proposer pour renforcer le respect et la solidarité au lycée ?
+
+Rédigez un texte argumentatif structuré d'une quinzaine de lignes illustré d'exemples concrets de la vie scolaire.`,
+    typePlanSuggere: 'Plan Analytique',
+    conseilsEnseignant: "Suivez une progression claire : causes (manque de dialogue, pression du groupe), conséquences (isolement, baisse des résultats) et solutions (écoute, activités collectives, entraide).",
   },
 ];
