@@ -1435,30 +1435,82 @@ OBLIGATION ABSOLUE : CE BLOC DOIT TOUJOURS ÊTRE ENTIÈREMENT RÉDIGÉ POUR TOUS
 // =========================================================================
 // ANALYSE PÉDAGOGIQUE SUR MESURE D'UN SUJET POUR L'ATELIER DE PRODUCTION
 // =========================================================================
-const ALLOWED_ATELIER_OEUVRES = [
+const OEUVRES_1ERE_BAC_LIST = [
   'La Boîte à Merveilles',
   'Antigone',
   'Le Dernier Jour d’un Condamné',
-  'Sujet de Société Général',
 ] as const;
 
-function normalizeAtelierOeuvre(raw: unknown): string {
+const OEUVRES_TRONC_COMMUN_LIST = [
+  'Aux Champs',
+  'La Ficelle',
+  'Le Chevalier double',
+  "La Vénus d'Ille",
+  'Le Bourgeois gentilhomme',
+] as const;
+
+const ALLOWED_ATELIER_OEUVRES = [
+  'Sujet de Société Général',
+  ...OEUVRES_1ERE_BAC_LIST,
+  ...OEUVRES_TRONC_COMMUN_LIST,
+] as const;
+
+function normalizeAtelierOeuvre(raw: unknown, isTroncCommun?: boolean): string {
   const s = String(raw || '').trim();
-  if (s === "Le Dernier Jour d'un Condamné" || s === 'Le Dernier Jour d’un Condamné') {
-    return 'Le Dernier Jour d’un Condamné';
-  }
-  if ((ALLOWED_ATELIER_OEUVRES as readonly string[]).includes(s)) {
-    return s;
-  }
   const low = s.toLowerCase();
-  if (low.includes('boîte') || low.includes('boite')) return 'La Boîte à Merveilles';
-  if (low.includes('antigone')) return 'Antigone';
-  if (low.includes('condamn')) return 'Le Dernier Jour d’un Condamné';
-  return 'Sujet de Société Général';
+  let canonical = 'Sujet de Société Général';
+
+  if (s === "Le Dernier Jour d'un Condamné" || s === 'Le Dernier Jour d’un Condamné' || low.includes('condamn')) {
+    canonical = 'Le Dernier Jour d’un Condamné';
+  } else if (s === "La Vénus d’Ille" || s === "La Vénus d'Ille" || low.includes('vénus') || low.includes('venus')) {
+    canonical = "La Vénus d'Ille";
+  } else if ((ALLOWED_ATELIER_OEUVRES as readonly string[]).includes(s)) {
+    canonical = s;
+  } else if (low.includes('boîte') || low.includes('boite')) {
+    canonical = 'La Boîte à Merveilles';
+  } else if (low.includes('antigone')) {
+    canonical = 'Antigone';
+  } else if (low.includes('aux champs')) {
+    canonical = 'Aux Champs';
+  } else if (low.includes('ficelle')) {
+    canonical = 'La Ficelle';
+  } else if (low.includes('chevalier double')) {
+    canonical = 'Le Chevalier double';
+  } else if (low.includes('bourgeois gentilhomme')) {
+    canonical = 'Le Bourgeois gentilhomme';
+  }
+
+  if (isTroncCommun === true && (OEUVRES_1ERE_BAC_LIST as readonly string[]).includes(canonical)) {
+    return 'Sujet de Société Général';
+  }
+  if (isTroncCommun === false && (OEUVRES_TRONC_COMMUN_LIST as readonly string[]).includes(canonical)) {
+    return 'Sujet de Société Général';
+  }
+  return canonical;
 }
 
-function detectExplicitOeuvreInText(sujet: string, titre = ''): string | null {
-  const low = `${sujet || ''} ${titre || ''}`.toLowerCase();
+// Détecte une œuvre UNIQUEMENT si elle est explicitement citée dans le TEXTE RÉEL du sujet (jamais dans les métadonnées/titres de bibliothèque)
+function detectExplicitOeuvreInText(sujet: string, isTroncCommun = false): string | null {
+  const low = (sujet || '').toLowerCase();
+  if (isTroncCommun) {
+    if (/aux\s+champs|\btuvache\b|\bvallin\b|d['’]hubi[èe]res/i.test(low)) {
+      return 'Aux Champs';
+    }
+    if (/la\s+ficelle|\bhauchecorne\b|\bmalandain\b|houlbr[èe]que/i.test(low)) {
+      return 'La Ficelle';
+    }
+    if (/chevalier\s+double|th[ée]ophile\s+gautier|\boluf\b|[ée]toile\s+rouge/i.test(low)) {
+      return 'Le Chevalier double';
+    }
+    if (/v[ée]nus\s+d['’]ille|m[ée]rim[ée]e|\bpeyrehorade\b/i.test(low)) {
+      return "La Vénus d'Ille";
+    }
+    if (/bourgeois\s+gentilhomme|moli[èe]re|\bjourdain\b|mamamouchi|cl[ée]onte|\bdorante\b/i.test(low)) {
+      return 'Le Bourgeois gentilhomme';
+    }
+    return null;
+  }
+
   if (
     /bo[îi]te\s+[àa]\s+merveilles|sefrioui|sidi\s+mohammed|lalla\s+zoubida|ma[âa]lem\s+abdesl[ae]m|dar\s+chouafa|lalla\s+a[ïi]cha|moulay\s+larbi|driss\s+el\s+aouad|\bfqih\b|\bmsid\b|abdelkader/i.test(
       low
@@ -1474,7 +1526,7 @@ function detectExplicitOeuvreInText(sujet: string, titre = ''): string | null {
     return 'Antigone';
   }
   if (
-    /dernier\s+jour\s+d['’]un\s+condamn[ée]|victor\s+hugo|\bbic[êe]tre\b|\bconciergerie\b|place\s+de\s+gr[èe]ve|\bfriauche\b|condamn[ée]\s+[àa]\s+mort/i.test(
+    /dernier\s+jour\s+d['’]un\s+condamn[ée]|victor\s+hugo|\bbic[êe]tre\b|\bconciergerie\b|place\s+de\s+gr[èe]ve|\bfriauche\b/i.test(
       low
     )
   ) {
@@ -1526,6 +1578,60 @@ FICHE OFFICIELLE VÉRIFIÉE — "Le Dernier Jour d’un Condamné" de Victor Hug
 - INTERDICTION ABSOLUE D'INVENTER UN PERSONNAGE ou une scène qui n'existe pas dans le roman !
 `;
   }
+  if (oeuvre === 'Aux Champs') {
+    return `
+FICHE OFFICIELLE VÉRIFIÉE — "Aux Champs" de Guy de Maupassant (nouvelle réaliste — Tronc Commun) :
+- SEULS PERSONNAGES RÉELS AUTORISÉS : les Tuvache (parents pauvres), leur fils Charlot Tuvache, les Vallin (voisins pauvres), leur fils Jean Vallin, Monsieur et Madame Henri d'Hubières (couple riche sans enfants).
+- VRAIS ÉPISODES DE LA NOUVELLE À UTILISER :
+  1. AMOUR PARENTAL vs ARGENT / DIGNITÉ : Mme d'Hubières veut adopter le petit Charlot contre de l'argent, mais les parents Tuvache refusent avec indignation de vendre leur enfant.
+  2. INTÉRÊT FINANCIER / ADOPTION : Les voisins Vallin acceptent la rente mensuelle proposée par Mme d'Hubières et lui confient leur fils Jean Vallin.
+  3. INGRATITUDE / ORIGINES SOCIALES / PAUVRETÉ : Devenu jeune homme riche et élégant, Jean Vallin revient en visite au village ; Charlot, jaloux, reproche durement à ses parents Tuvache de ne pas l'avoir vendu.
+- INTERDICTION ABSOLUE D'INVENTER UN PERSONNAGE ou de citer un roman de 1ère Bac !
+`;
+  }
+  if (oeuvre === 'La Ficelle') {
+    return `
+FICHE OFFICIELLE VÉRIFIÉE — "La Ficelle" de Guy de Maupassant (nouvelle réaliste — Tronc Commun) :
+- SEULS PERSONNAGES RÉELS AUTORISÉS : Maître Hauchecorne (paysan économe), Maître Malandain (bourrelier, son ennemi), le Maire, Maître Houlbrèque (qui a perdu son portefeuille), Marius Paumelle (qui retrouve et rend le portefeuille), les villageois de Goderville.
+- VRAIS ÉPISODES DE LA NOUVELLE À UTILISER :
+  1. APPARENCES TROMPEUSES / HONTE : Maître Hauchecorne ramasse un simple bout de ficelle par terre mais le cache vite en voyant son ennemi Malandain.
+  2. RUMEURS / INJUSTICE / MÉDISANCE : Malandain l'accuse devant le maire d'avoir volé le portefeuille de Maître Houlbrèque.
+  3. PRÉJUGÉS TENACES : Même lorsque Marius Paumelle rapporte le portefeuille, les villageois refusent de croire Hauchecorne qui finit par tomber malade et mourir de chagrin.
+- INTERDICTION ABSOLUE D'INVENTER UN PERSONNAGE ou de citer un roman de 1ère Bac !
+`;
+  }
+  if (oeuvre === 'Le Chevalier double') {
+    return `
+FICHE OFFICIELLE VÉRIFIÉE — "Le Chevalier double" de Théophile Gautier (nouvelle fantastique — Tronc Commun) :
+- SEULS PERSONNAGES RÉELS AUTORISÉS : Oluf (jeune seigneur né sous une double étoile verte et rouge), le comte Lodbrog (son père), Edwige (sa mère), le maître chanteur étranger, Brenda (la jeune fille aimée par Oluf), le Chevalier à l'étoile rouge (son double maléfique).
+- VRAIS ÉPISODES DE LA NOUVELLE À UTILISER :
+  1. DUALITÉ BIEN / MAL : Oluf est tantôt doux et généreux (étoile verte), tantôt cruel et colérique (étoile rouge).
+  2. COURAGE / MAÎTRISE DE SOI / RÉDEMPTION : Pour mériter l'amour de Brenda, Oluf affronte son double maléfique dans la forêt, le bat et devient un homme bon et apaisé.
+- INTERDICTION ABSOLUE D'INVENTER UN PERSONNAGE ou de citer un roman de 1ère Bac !
+`;
+  }
+  if (oeuvre === "La Vénus d'Ille") {
+    return `
+FICHE OFFICIELLE VÉRIFIÉE — "La Vénus d'Ille" de Prosper Mérimée (nouvelle fantastique — Tronc Commun) :
+- SEULS PERSONNAGES RÉELS AUTORISÉS : le narrateur (archéologue rationnel), M. de Peyrehorade (antiquaire), son fils Alphonse de Peyrehorade, Mlle de Puygarrig (la mariée), Mme de Peyrehorade, la statue de bronze de Vénus.
+- VRAIS ÉPISODES DE LA NOUVELLE À UTILISER :
+  1. MARIAGE D'INTÉRÊT / MATÉRIALISME : Alphonse se soucie plus de la dot de Mlle de Puygarrig et de son jeu de paume que de sa fiancée.
+  2. ORGUEIL / MANQUE DE RESPECT : Alphonse passe sa bague de mariage au doigt de la statue de bronze de Vénus et l'y oublie, ce qui déclenche la tragédie de la nuit de noces.
+  3. RAISON vs SUPERSTITION : Le narrateur cherche des explications logiques face aux craintes superstitieuses des habitants.
+- INTERDICTION ABSOLUE D'INVENTER UN PERSONNAGE ou de citer un roman de 1ère Bac !
+`;
+  }
+  if (oeuvre === 'Le Bourgeois gentilhomme') {
+    return `
+FICHE OFFICIELLE VÉRIFIÉE — "Le Bourgeois gentilhomme" de Molière (comédie-ballet — Tronc Commun) :
+- SEULS PERSONNAGES RÉELS AUTORISÉS : Monsieur Jourdain (bourgeois riche obsédé par la noblesse), Madame Jourdain (épouse lucide et raisonnable), Lucile (leur fille), Cléonte (honnête jeune homme amoureux de Lucile), Covielle (valet rusé de Cléonte), Nicole (servante franche), le comte Dorante (noble profiteur et flatteur), la marquise Dorimène, les maîtres (musique, danse, armes, philosophie, tailleur).
+- VRAIS ÉPISODES DE LA PIÈCE À UTILISER :
+  1. ORIGINES SOCIALES / RANG SOCIAL / MÉRITE : Monsieur Jourdain a honte de ses origines de commerçant et refuse le mariage de sa fille Lucile avec Cléonte uniquement parce que Cléonte n'est pas noble ; Madame Jourdain défend le mérite et l'honnêteté.
+  2. PROFITER DE SON STATUT / FLATTERIE / INTÉRÊT : Le comte Dorante utilise son titre de noblesse et ses compliments hypocrites pour emprunter de l'argent à Monsieur Jourdain sans le rembourser.
+  3. APPARENCES / RIDICULE : La cérémonie turque inventée par Covielle fait de Monsieur Jourdain un « Mamamouchi », prouvant le ridicule de la vanité.
+- INTERDICTION ABSOLUE D'INVENTER UN PERSONNAGE ou de citer un roman de 1ère Bac !
+`;
+  }
   return '';
 }
 
@@ -1535,7 +1641,7 @@ function isAuthenticOeuvreExample(text: string, oeuvre: string): boolean {
   const s = (text || '').trim();
   if (!s) return false;
   if (oeuvre === 'Sujet de Société Général') {
-    return !/bo[îi]te\s+[àa]\s+merveilles|sefrioui|sidi\s+mohammed|lalla\s+zoubida|ma[âa]lem\s+abdesl|dar\s+chouafa|lalla\s+a[ïi]cha|moulay\s+larbi|\bantigone\b|anouilh|\bcr[ée]on\b|\bism[èe]ne\b|dernier\s+jour\s+d['’]un\s+condamn[ée]|victor\s+hugo|\bbic[êe]tre\b|\bfriauche\b/i.test(
+    return !/bo[îi]te\s+[àa]\s+merveilles|sefrioui|sidi\s+mohammed|lalla\s+zoubida|ma[âa]lem\s+abdesl|dar\s+chouafa|lalla\s+a[ïi]cha|moulay\s+larbi|\bantigone\b|anouilh|\bcr[ée]on\b|\bism[èe]ne\b|dernier\s+jour\s+d['’]un\s+condamn[ée]|victor\s+hugo|\bbic[êe]tre\b|\bfriauche\b|aux\s+champs|\btuvache\b|\bvallin\b|la\s+ficelle|\bhauchecorne\b|chevalier\s+double|\boluf\b|v[ée]nus\s+d['’]ille|peyrehorade|bourgeois\s+gentilhomme|\bjourdain\b|mamamouchi/i.test(
       s
     );
   }
@@ -1556,6 +1662,21 @@ function isAuthenticOeuvreExample(text: string, oeuvre: string): boolean {
     return /condamn[ée]|\bmarie\b|\bbic[êe]tre\b|\bconciergerie\b|place\s+de\s+gr[èe]ve|victor\s+hugo|\bhugo\b|\bfriauche\b|for[çc]ats|guillotine|ge[ôo]lier|pr[êe]tre|bourreau|h[ôo]tel\s+de\s+ville|[ée]chafaud/i.test(
       s
     );
+  }
+  if (oeuvre === 'Aux Champs') {
+    return /aux\s+champs|maupassant|\btuvache\b|\bcharlot\b|\bvallin\b|d['’]hubi[èe]res/i.test(s);
+  }
+  if (oeuvre === 'La Ficelle') {
+    return /la\s+ficelle|maupassant|\bhauchecorne\b|\bmalandain\b|houlbr[èe]que|paumelle|goderville/i.test(s);
+  }
+  if (oeuvre === 'Le Chevalier double') {
+    return /chevalier\s+double|gautier|\boluf\b|\bbrenda\b|\bedwige\b|\blodbrog\b|[ée]toile\s+rouge|[ée]toile\s+verte/i.test(s);
+  }
+  if (oeuvre === "La Vénus d'Ille") {
+    return /v[ée]nus\s+d['’]ille|m[ée]rim[ée]e|\bpeyrehorade\b|\balphonse\b|puygarrig|statue/i.test(s);
+  }
+  if (oeuvre === 'Le Bourgeois gentilhomme') {
+    return /bourgeois\s+gentilhomme|moli[èe]re|\bjourdain\b|\blucile\b|cl[ée]onte|\bcovielle\b|\bdorante\b|dorim[èe]ne|\bnicole\b|mamamouchi/i.test(s);
   }
   return true;
 }
@@ -1994,36 +2115,35 @@ app.post('/api/analyze-atelier-subject', async (req, res) => {
   }
 
   const boundedSujet = rawSujet.slice(0, 4000);
-  // Détermination stricte de l'œuvre :
-  // - Tronc Commun => TOUJOURS "Sujet de Société Général" (aucun roman de 1ère Bac).
-  // - Si une œuvre est explicitement envoyée par l'interface, on la respecte.
-  // - Sinon, on ne rattache un roman QUE s'il est explicitement mentionné dans le sujet/titre ; sinon "Sujet de Société Général".
-  const explicitFromText = detectExplicitOeuvreInText(boundedSujet, rawTitre);
-  const effectiveOeuvre = isTroncCommun
-    ? 'Sujet de Société Général'
-    : rawOeuvre
-    ? normalizeAtelierOeuvre(rawOeuvre)
+  // Détermination stricte de l'œuvre selon le niveau scolaire :
+  // - Par défaut : "Sujet de Société Général" si le texte du sujet ne mentionne explicitement aucune œuvre du niveau.
+  // - En Tronc Commun : seules les 5 œuvres du programme officiel du Tronc Commun + "Sujet de Société Général" sont autorisées (JAMAIS les romans de 1ère Bac !).
+  // - En 1ère Bac : seules les 3 œuvres du programme officiel de 1ère Bac + "Sujet de Société Général" sont autorisées.
+  // - On ne lit JAMAIS rawTitre (métadonnées de bibliothèque) pour forcer une œuvre non mentionnée dans le sujet.
+  const explicitFromText = detectExplicitOeuvreInText(boundedSujet, isTroncCommun);
+  const effectiveOeuvre = rawOeuvre
+    ? normalizeAtelierOeuvre(rawOeuvre, isTroncCommun)
     : explicitFromText || 'Sujet de Société Général';
 
   const levelContextLine = isTroncCommun
-    ? `Niveau de l'élève : Tronc Commun (lycée). Langage TRÈS SIMPLE et CLAIR. INTERDICTION ABSOLUE de mentionner les romans de 1ère Bac ("La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné") !\n`
+    ? `Niveau de l'élève : Tronc Commun (lycée au Maroc). Langage TRÈS SIMPLE et CLAIR. INTERDICTION ABSOLUE de mentionner les romans de 1ère Bac ("La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné") !\n`
     : rawLevel
     ? `Niveau de l'élève : ${rawLevel}. Langage SIMPLE, CLAIR et ACCESSIBLE.\n`
     : `Niveau de l'élève : 1ère Année Baccalauréat. Langage SIMPLE, CLAIR et ACCESSIBLE.\n`;
 
   const oeuvreContextLine =
     effectiveOeuvre === 'Sujet de Société Général'
-      ? `Cadre imposé : "Sujet de Société Général" (AUCUNE œuvre de 1ère Bac ! NE CITE JAMAIS "La Boîte à Merveilles", "Antigone" ou "Le Dernier Jour d’un Condamné" dans les accroches ni dans les exemples !)\n`
-      : `Œuvre liée imposée : "${effectiveOeuvre}" (RESPECTE STRICTEMENT CETTE ŒUVRE avec UNIQUEMENT ses vrais personnages et vrais épisodes dans les accroches et dans TOUS les exemples ! ZÉRO personnage inventé !)\n${getOeuvreReferenceSheet(effectiveOeuvre)}`;
+      ? `Cadre imposé : "Sujet de Société Général" (AUCUNE œuvre littéraire au programme ! NE CITE JAMAIS "La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné" ni les œuvres du Tronc Commun dans les accroches ni dans les exemples ! Cherche les arguments les plus forts et les exemples les plus pertinents et recommandés de la vie quotidienne et de la société actuelle.)\n`
+      : `Œuvre liée imposée : "${effectiveOeuvre}" (RESPECTE STRICTEMENT CETTE ŒUVRE avec UNIQUEMENT ses vrais personnages et les vrais épisodes les plus recommandés pour ce sujet précis ! ZÉRO personnage inventé !)\n${getOeuvreReferenceSheet(effectiveOeuvre)}`;
 
-  const part1UserPrompt = `Analyse ce sujet de production écrite et retourne le JSON strict en français TRÈS SIMPLE, CLAIR ET FACILE À COMPRENDRE contenant :
+  const part1UserPrompt = `Analyse ce sujet de production écrite avec une exigence maximale de pertinence : trouve les MEILLEURS ARGUMENTS et les formulations les plus recommandées pour ce sujet précis, en français TRÈS SIMPLE, CLAIR ET FACILE À COMPRENDRE. Retourne le JSON strict contenant :
 1) Les clés d'analyse : themeName, oeuvreProbable (fixée à "${effectiveOeuvre}"), these1, these1Explication, these2, these2Explication, questionCentrale, syntheseDialectique, ouvertureDialectique, hasDualOptions, optionAName, optionBName, theseSimpleAvis, arg1Simple, arg1SimpleExplication, arg2Simple, arg2SimpleExplication, questionSimple, conclusionFerme, theseSimpleAvisAlt, arg1SimpleAlt, arg1SimpleExplicationAlt, arg2SimpleAlt, arg2SimpleExplicationAlt, questionSimpleAlt, conclusionFermeAlt.
 2) L'objet "introConclChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } en français simple et clair pour CHACUNE de ces 10 clés (+ prisesDePositionSimpleAlt si hasDualOptions=true) :
-   - "accroches" (6 accroches simples et claires ; ${effectiveOeuvre === 'Sujet de Société Général' ? 'uniquement ancrées sur la vie quotidienne / la société actuelle, SANS citer aucun roman de 1ère Bac !' : `cite explicitement "${effectiveOeuvre}" dans au moins 5 choix, en restant 100% fidèle aux vrais personnages et épisodes de l'œuvre !`})
+   - "accroches" (6 accroches simples et claires directement liées au sujet exact ; ${effectiveOeuvre === 'Sujet de Société Général' ? 'uniquement ancrées sur la vie quotidienne / la société actuelle, SANS citer aucun roman ou pièce du programme !' : `cite explicitement "${effectiveOeuvre}" dans au moins 5 choix, en restant 100% fidèle aux vrais personnages et épisodes de l'œuvre !`})
    - "thesesDialectique" (6 PHRASES COMPLÈTES DE CONFRONTATION en langage simple opposant LES DEUX AVIS dans la même phrase — JAMAIS un seul avis !)
    - "prisesDePositionSimple" (6 prises de position personnelles simples et claires pour Plan Simple)
    - "prisesDePositionSimpleAlt" (6 choix simples pour l'avis opposé si hasDualOptions=true, sinon [])
-   - "problematiquesDialectique" (6 questions simples et complètes avec "?" présentant le débat)
+   - "problematiquesDialectique" (6 questions simples et complètes avec "?" présentant le débat exact du sujet)
    - "problematiquesSimple" (6 questions simples et complètes avec "?" pour le Plan Simple)
    - "annoncesPlanDialectique" (6 annonces simples et complètes mentionnant les DEUX parties du Plan Dialectique)
    - "annoncesPlanSimple" (6 annonces simples et complètes mentionnant les DEUX arguments du Plan Simple)
@@ -2031,23 +2151,23 @@ app.post('/api/analyze-atelier-subject', async (req, res) => {
    - "conclSynthesesSimple" (6 confirmations simples et claires prêtes à suivre "En conclusion, ")
    - "conclOuvertures" (6 questions d'ouverture simples et complètes avec "?")
 
-${levelContextLine}${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet complet :
+${levelContextLine}${oeuvreContextLine}Sujet complet :
 """${boundedSujet}"""`;
 
-  const part2UserPrompt = `Pour ce sujet de production écrite, retourne le JSON strict en français TRÈS SIMPLE, CLAIR ET FACILE À COMPRENDRE contenant :
-1) "exemplesAxe1" (3 objets { situation, connecteur, phraseComplete, analyse, argumentLie, explicationArgument } pour l'Axe 1) et "exemplesAxe2" (3 objets différents pour l'Axe 2). ${effectiveOeuvre === 'Sujet de Société Général' ? 'Exemples concrets et simples de la vie quotidienne / société actuelle (INTERDICTION de citer un roman de 1ère Bac !).' : `Exemples tirés EXCLUSIVEMENT des vrais personnages et vrais épisodes de "${effectiveOeuvre}" listés dans la fiche ci-dessous (INTERDICTION ABSOLUE d'inventer un personnage comme Zouina ou une fausse scène !).`}
+  const part2UserPrompt = `Pour ce sujet de production écrite, veille à trouver les MEILLEURS ARGUMENTS (les plus forts, logiques et directement liés au sujet saisi) et les EXEMPLES LES PLUS RECOMMANDÉS, en français TRÈS SIMPLE, CLAIR ET FACILE À COMPRENDRE. Retourne le JSON strict contenant :
+1) "exemplesAxe1" (3 objets { situation, connecteur, phraseComplete, analyse, argumentLie, explicationArgument } pour l'Axe 1) et "exemplesAxe2" (3 objets différents pour l'Axe 2). ${effectiveOeuvre === 'Sujet de Société Général' ? 'Choisis les 3 exemples concrets les plus pertinents, réalistes et convaincants de la vie quotidienne / société actuelle (INTERDICTION de citer un roman de 1ère Bac ou du Tronc Commun !).' : `Choisis les 3 épisodes réels LES PLUS PERTINENTS tirés EXCLUSIVEMENT de "${effectiveOeuvre}" (liste vérifiée ci-dessous — INTERDICTION ABSOLUE d'inventer un personnage comme Zouina ou une fausse scène !).`}
 2) "modelArgsAxe1" (2 objets { titreCourt, argumentClair, explicationSimple, exempleAssocie } pour Thèse Dialectique), "modelArgsAxe2" (2 objets pour Antithèse Dialectique), "modelArgsAxe1Simple" (2 objets pour 1er argument du Plan Simple), "modelArgsAxe2Simple" (2 objets pour 2ème argument du Plan Simple soutenant la MÊME thèse).
 3) "devChoices" contenant EXACTEMENT 6 objets { "label": "...", "text": "..." } en français simple et clair pour CHACUNE de ces 8 clés :
-   - "dev1ArgsDialectique" (6 arguments simples Axe 1 Thèse, sans connecteur d'amorce)
+   - "dev1ArgsDialectique" (6 arguments forts et simples Axe 1 Thèse, directement liés au sujet, sans connecteur d'amorce)
    - "dev1ExpsDialectique" (6 explications simples et complètes commençant par En effet / Autrement dit / Car / Cela s'explique...)
-   - "dev2ArgsDialectique" (6 contre-arguments simples Axe 2 Antithèse, sans connecteur d'amorce)
+   - "dev2ArgsDialectique" (6 contre-arguments forts et simples Axe 2 Antithèse, sans connecteur d'amorce)
    - "dev2ExpsDialectique" (6 explications simples et complètes pour Axe 2 Antithèse)
-   - "dev1ArgsSimple" (6 formulations simples du 1er argument pour Plan Simple, sans connecteur d'amorce)
+   - "dev1ArgsSimple" (6 formulations simples du 1er meilleur argument pour Plan Simple, sans connecteur d'amorce)
    - "dev1ExpsSimple" (6 explications simples et complètes pour Axe 1 Simple)
-   - "dev2ArgsSimple" (6 formulations simples du 2ème argument pour Plan Simple dans le MÊME sens que la thèse, sans connecteur d'amorce)
+   - "dev2ArgsSimple" (6 formulations simples du 2ème meilleur argument pour Plan Simple dans le MÊME sens que la thèse, sans connecteur d'amorce)
    - "dev2ExpsSimple" (6 explications simples et complètes pour Axe 2 Simple)
 
-${levelContextLine}${rawTitre ? `Titre indicatif : ${rawTitre}\n` : ''}${oeuvreContextLine}Sujet complet :
+${levelContextLine}${oeuvreContextLine}Sujet complet :
 """${boundedSujet}"""`;
 
   const mergeParts = (part1: any, part2: any) => ({
@@ -2170,9 +2290,10 @@ RÈGLES STRICTES :
    - Utilise des phrases courtes ou moyennes (12 à 22 mots max) et un vocabulaire courant, simple et précis.
    - INTERDICTION ABSOLUE d'utiliser des mots trop difficiles, littéraires ou universitaires (exemples interdits : « cantonnées », « s'émanciper », « en mutation », « freins persistent », « subsistent », « paradigme », « apanage », « inhérent », « corolaire », « résilience »). Préfère toujours des mots simples et directs (« limitées », « devenir libres », « qui change », « obstacles qui restent »).
 2. RESPECT STRICT ET AUTHENTIQUE DE L'ŒUVRE ET DU NIVEAU :
-   - Si le cadre indiqué est "Sujet de Société Général" OU si le niveau est "Tronc Commun", INTERDICTION ABSOLUE de citer "La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné", leurs auteurs ou leurs personnages ! Parle uniquement de la vie quotidienne et de la société actuelle.
-   - Si une œuvre de 1ère Bac précise est indiquée, appuie-toi UNIQUEMENT sur les vrais personnages et les vrais épisodes de la FICHE OFFICIELLE VÉRIFIÉE fournie ! INTERDICTION ABSOLUE d'inventer des personnages (comme « Zouina », « Karim », « Ahmed », etc.) ou des scènes fictives. Si le brouillon de l'élève contient un exemple bizarre ou un personnage qui n'existe pas dans l'œuvre choisie, CORRIGE-LE en le remplaçant par un VRAI épisode de l'œuvre !
-3. FIDÉLITÉ AU SUJET ET AU BROUILLON DE L'ÉLÈVE : si l'élève a déjà saisi un brouillon, respecte ses idées principales (sauf les erreurs factuelles sur l'œuvre, que tu dois corriger !) tout en rendant la rédaction fluide, simple, correcte et parfaitement cohérente avec le sujet exact et le plan choisi. Si le brouillon est vide ou incomplet, rédige directement 6 paragraphes complets adaptés au sujet exact.
+   - Si le niveau est "Tronc Commun", INTERDICTION ABSOLUE de citer les romans de 1ère Bac ("La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné") ! Si le cadre indiqué est une œuvre du Tronc Commun ("Aux Champs", "La Ficelle", "Le Chevalier double", "La Vénus d'Ille", "Le Bourgeois gentilhomme"), appuie-toi UNIQUEMENT sur ses vrais personnages et ses vrais épisodes les plus recommandés pour le sujet.
+   - Si le cadre indiqué est "Sujet de Société Général", INTERDICTION ABSOLUE de citer une œuvre du programme (ni 1ère Bac ni Tronc Commun) ! Choisis les exemples concrets les plus pertinents et convaincants de la vie quotidienne et de la société actuelle.
+   - Si une œuvre précise (Tronc Commun ou 1ère Bac) est indiquée, appuie-toi UNIQUEMENT sur les vrais personnages et les vrais épisodes de la FICHE OFFICIELLE VÉRIFIÉE fournie ! INTERDICTION ABSOLUE d'inventer des personnages (comme « Zouina », « Karim », « Ahmed », etc.) ou des scènes fictives. Si le brouillon de l'élève contient un exemple bizarre ou un personnage qui n'existe pas dans l'œuvre choisie, CORRIGE-LE en le remplaçant par un VRAI épisode de l'œuvre !
+3. FIDÉLITÉ AU SUJET ET QUALITÉ DES ARGUMENTS / EXEMPLES : veille toujours à choisir les arguments les plus pertinents et les exemples les plus recommandés pour le sujet exact saisi. Si l'élève a déjà saisi un brouillon, respecte ses idées principales (sauf les erreurs factuelles sur l'œuvre, que tu dois corriger !) tout en rendant la rédaction fluide, simple, correcte et parfaitement cohérente avec le sujet exact et le plan choisi. Si le brouillon est vide ou incomplet, rédige directement 6 paragraphes complets adaptés au sujet exact.
 4. RESPECT DU PLAN :
    - INTRO (Plan Dialectique) : accroche simple liée au sujet + présentation claire des deux avis + question problématique + annonce claire du plan.
    - INTRO (Plan Simple) : accroche simple liée au sujet + prise de position claire et assumée + question problématique + annonce des deux arguments.
@@ -2232,11 +2353,9 @@ app.post('/api/reformulate-atelier-step', async (req, res) => {
   const rawLevel = typeof req.body?.level === 'string' ? req.body.level.trim().slice(0, 100) : '';
   const isTroncCommun = /tronc\s*commun/i.test(rawLevel);
   const rawOeuvreInput = typeof req.body?.oeuvre === 'string' ? req.body.oeuvre.trim().slice(0, 120) : '';
-  const rawOeuvre = isTroncCommun
-    ? 'Sujet de Société Général'
-    : rawOeuvreInput
-    ? normalizeAtelierOeuvre(rawOeuvreInput)
-    : detectExplicitOeuvreInText(rawSujet) || 'Sujet de Société Général';
+  const rawOeuvre = rawOeuvreInput
+    ? normalizeAtelierOeuvre(rawOeuvreInput, isTroncCommun)
+    : detectExplicitOeuvreInText(rawSujet, isTroncCommun) || 'Sujet de Société Général';
   const planType = req.body?.planType === 'SIMPLE' ? 'SIMPLE' : 'DIALECTIQUE';
   const allowedSteps = new Set(['INTRO', 'DEV_AXE1', 'DEV_AXE2', 'CONCL']);
   const step = typeof req.body?.step === 'string' && allowedSteps.has(req.body.step) ? req.body.step : '';
@@ -2252,12 +2371,12 @@ app.post('/api/reformulate-atelier-step', async (req, res) => {
 
   const refSheet = getOeuvreReferenceSheet(rawOeuvre);
   const userPrompt = `Étape à rédiger : ${step}
-Niveau de l'élève : ${isTroncCommun ? 'Tronc Commun (langage très simple, AUCUN roman de 1ère Bac !)' : rawLevel || '1ère BAC (langage simple et clair)'}
+Niveau de l'élève : ${isTroncCommun ? 'Tronc Commun (langage très simple ; INTERDICTION ABSOLUE de citer les romans de 1ère Bac !)' : rawLevel || '1ère BAC (langage simple et clair)'}
 Plan choisi : ${planType === 'SIMPLE' ? 'Plan Simple (un seul avis défendu avec 2 arguments convergents)' : 'Plan Dialectique (Thèse puis Antithèse puis Synthèse)'}
-Cadre / Œuvre : ${rawOeuvre}${rawOeuvre === 'Sujet de Société Général' ? ' (INTERDICTION ABSOLUE de mentionner La Boîte à Merveilles, Antigone ou Le Dernier Jour d’un Condamné !)' : ' (Utilise UNIQUEMENT les vrais personnages et vrais épisodes de cette œuvre !)'}
+Cadre / Œuvre : ${rawOeuvre}${rawOeuvre === 'Sujet de Société Général' ? ' (INTERDICTION ABSOLUE de mentionner un roman/pièce au programme ! Choisis les exemples les plus recommandés de la vie quotidienne et de la société actuelle.)' : ' (Utilise UNIQUEMENT les vrais personnages et les vrais épisodes les plus recommandés de cette œuvre !)'}
 ${refSheet}${stanceLabel ? `Position choisie par l'élève : ${stanceLabel}\n` : ''}Sujet exact :
 """${rawSujet}"""
-${draftText ? `\nBrouillon actuel de l'élève pour cette étape :\n"""${draftText}"""` : '\n(L’élève n’a pas encore rédigé de brouillon : propose 6 rédactions complètes, très simples et naturelles adaptées au sujet exact.)'}
+${draftText ? `\nBrouillon actuel de l'élève pour cette étape :\n"""${draftText}"""` : '\n(L’élève n’a pas encore rédigé de brouillon : propose 6 rédactions complètes, très simples et naturelles avec les meilleurs arguments et les exemples les plus recommandés pour le sujet exact.)'}
 
 Génère exactement 3 paires (6 variantes complètes en français TRÈS SIMPLE, CLAIR, NATUREL, sans mots compliqués et avec des exemples 100% AUTHENTIQUES) au format JSON { "pairs": [...] }.`;
 
