@@ -26,6 +26,8 @@ import {
 import {
   CONNECTORS_BY_ROLE,
   OEUVRES_DATA,
+  OEUVRES_1ERE_BAC,
+  OEUVRES_TRONC_COMMUN,
   OeuvreExample,
   findExamplesMatchingArgument,
   getModelArgumentsForTheme,
@@ -214,58 +216,99 @@ function analyzeSubjectText(
     .replace(/^Consigne\s*:\s*/i, '')
     .trim();
 
-  const lower = (clean + ' ' + (subjectItem?.titre || '') + ' ' + (subjectItem?.consigne || '')).toLowerCase();
+  // On analyse UNIQUEMENT le texte réel du sujet saisi (jamais les métadonnées/titres de la bibliothèque)
+  const lower = clean.toLowerCase();
 
-  // Détection stricte de l'œuvre : Tronc Commun = toujours Sujet de Société Général ;
-  // en 1ère Bac, on ne lie une œuvre QUE si elle est explicitement mentionnée (ou définie par le sujet).
+  // Détection stricte de l'œuvre selon le niveau scolaire :
+  // - Par défaut : "Sujet de Société Général"
+  // - En Tronc Commun : on détecte uniquement les œuvres du programme du Tronc Commun si citées dans le sujet.
+  // - En 1ère Bac : on détecte uniquement les œuvres du programme de 1ère Bac si citées dans le sujet.
   let oeuvre = 'Sujet de Société Général';
   if (isTroncCommun) {
-    oeuvre = 'Sujet de Société Général';
-  } else if (subjectItem?.oeuvre && subjectItem.oeuvre !== 'Sujet de Société Général' && OEUVRES_DATA[subjectItem.oeuvre]) {
-    oeuvre = subjectItem.oeuvre;
-  } else if (
-    lower.includes('antigone') ||
-    lower.includes('créon') ||
-    lower.includes('creon') ||
-    lower.includes('anouilh') ||
-    lower.includes('ismène') ||
-    lower.includes('ismene') ||
-    lower.includes('polynice') ||
-    lower.includes('thèbes')
-  ) {
-    oeuvre = 'Antigone';
-  } else if (
-    lower.includes('condamné') ||
-    lower.includes('condamne') ||
-    lower.includes('peine de mort') ||
-    lower.includes('victor hugo') ||
-    lower.includes('bicêtre') ||
-    lower.includes('bicetre') ||
-    lower.includes('conciergerie') ||
-    lower.includes('guillotine') ||
-    lower.includes('échafaud')
-  ) {
-    oeuvre = 'Le Dernier Jour d’un Condamné';
-  } else if (
-    lower.includes('boîte à merveilles') ||
-    lower.includes('boite a merveilles') ||
-    lower.includes('boite à merveilles') ||
-    lower.includes('sefrioui') ||
-    lower.includes('chouafa') ||
-    lower.includes('zoubida') ||
-    lower.includes('sidi mohammed') ||
-    lower.includes('dar chouafa') ||
-    lower.includes('maâlem') ||
-    lower.includes('abdeslem') ||
-    lower.includes('abdeslam') ||
-    lower.includes('abdelkader') ||
-    lower.includes('moulay larbi')
-  ) {
-    oeuvre = 'La Boîte à Merveilles';
-  } else if (subjectItem?.oeuvre && OEUVRES_DATA[subjectItem.oeuvre]) {
-    oeuvre = subjectItem.oeuvre;
+    if (
+      lower.includes('aux champs') ||
+      lower.includes('tuvache') ||
+      lower.includes('vallin') ||
+      lower.includes("d'hubières") ||
+      lower.includes("d'hubieres")
+    ) {
+      oeuvre = 'Aux Champs';
+    } else if (
+      lower.includes('la ficelle') ||
+      lower.includes('hauchecorne') ||
+      lower.includes('malandain') ||
+      lower.includes('houlbrèque') ||
+      lower.includes('houlbreque')
+    ) {
+      oeuvre = 'La Ficelle';
+    } else if (
+      lower.includes('chevalier double') ||
+      lower.includes('théophile gautier') ||
+      lower.includes('theophile gautier') ||
+      /\boluf\b/.test(lower) ||
+      lower.includes('étoile rouge') ||
+      lower.includes('etoile rouge')
+    ) {
+      oeuvre = 'Le Chevalier double';
+    } else if (
+      lower.includes("vénus d'ille") ||
+      lower.includes("venus d'ille") ||
+      lower.includes('mérimée') ||
+      lower.includes('merimee') ||
+      lower.includes('peyrehorade')
+    ) {
+      oeuvre = "La Vénus d'Ille";
+    } else if (
+      lower.includes('bourgeois gentilhomme') ||
+      lower.includes('molière') ||
+      lower.includes('moliere') ||
+      lower.includes('jourdain') ||
+      lower.includes('mamamouchi') ||
+      lower.includes('cléonte') ||
+      lower.includes('cleonte') ||
+      lower.includes('dorante')
+    ) {
+      oeuvre = 'Le Bourgeois gentilhomme';
+    }
   } else {
-    oeuvre = 'Sujet de Société Général';
+    if (
+      lower.includes('antigone') ||
+      lower.includes('créon') ||
+      lower.includes('creon') ||
+      lower.includes('anouilh') ||
+      lower.includes('ismène') ||
+      lower.includes('ismene') ||
+      lower.includes('polynice') ||
+      lower.includes('thèbes')
+    ) {
+      oeuvre = 'Antigone';
+    } else if (
+      lower.includes('condamné') ||
+      lower.includes('condamne') ||
+      lower.includes('victor hugo') ||
+      lower.includes('bicêtre') ||
+      lower.includes('bicetre') ||
+      lower.includes('conciergerie') ||
+      lower.includes('friauche')
+    ) {
+      oeuvre = 'Le Dernier Jour d’un Condamné';
+    } else if (
+      lower.includes('boîte à merveilles') ||
+      lower.includes('boite a merveilles') ||
+      lower.includes('boite à merveilles') ||
+      lower.includes('sefrioui') ||
+      lower.includes('chouafa') ||
+      lower.includes('zoubida') ||
+      lower.includes('sidi mohammed') ||
+      lower.includes('dar chouafa') ||
+      lower.includes('maâlem') ||
+      lower.includes('abdeslem') ||
+      lower.includes('abdeslam') ||
+      lower.includes('abdelkader') ||
+      lower.includes('moulay larbi')
+    ) {
+      oeuvre = 'La Boîte à Merveilles';
+    }
   }
 
   // Extraction thématique précise avec arguments clairs et explications simples
@@ -714,6 +757,10 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   onClose,
 }) => {
   const effectiveLevel = isTroncCommun ? 'Tronc Commun' : filiere;
+  const availableOeuvres = useMemo(
+    () => (isTroncCommun ? OEUVRES_TRONC_COMMUN : OEUVRES_1ERE_BAC),
+    [isTroncCommun]
+  );
 
   // Analyse locale de secours (utilisée uniquement si le serveur est indisponible)
   const localAnalysis = useMemo(
@@ -729,7 +776,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   const [userOeuvreOverride, setUserOeuvreOverride] = useState<string | null>(null);
 
   const shouldUseOverrideAnalysis = Boolean(
-    !isTroncCommun && userOeuvreOverride && userOeuvreOverride !== precomputedAiAnalysis?.oeuvreProbable
+    userOeuvreOverride && userOeuvreOverride !== precomputedAiAnalysis?.oeuvreProbable
   );
 
   const effectiveAiAnalysis = shouldUseOverrideAnalysis
@@ -744,44 +791,50 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
 
   const subjectAnalysis = useMemo<SubjectAnalysis>(() => {
     if (effectiveAiAnalysis) {
+      const safeOeuvre = availableOeuvres.includes(effectiveAiAnalysis.oeuvreProbable)
+        ? effectiveAiAnalysis.oeuvreProbable
+        : 'Sujet de Société Général';
       return {
         ...localAnalysis,
         ...effectiveAiAnalysis,
-        oeuvreProbable: isTroncCommun ? 'Sujet de Société Général' : effectiveAiAnalysis.oeuvreProbable,
+        oeuvreProbable: safeOeuvre,
         cleanSubject: localAnalysis.cleanSubject,
         isAiAnalyzed: true,
       };
     }
     return localAnalysis;
-  }, [localAnalysis, effectiveAiAnalysis, isTroncCommun]);
+  }, [localAnalysis, effectiveAiAnalysis, availableOeuvres]);
 
+  // Par défaut dans l'atelier : "Sujet de Société Général" (sauf si le texte du sujet cite explicitement une œuvre du niveau)
   const [selectedOeuvre, setSelectedOeuvre] = useState<string>(() => {
-    if (isTroncCommun) return 'Sujet de Société Général';
-    if (activeSubjectItem?.oeuvre && OEUVRES_DATA[activeSubjectItem.oeuvre]) {
-      return activeSubjectItem.oeuvre;
-    }
-    if (effectiveAiAnalysis?.oeuvreProbable && OEUVRES_DATA[effectiveAiAnalysis.oeuvreProbable]) {
+    if (
+      effectiveAiAnalysis?.oeuvreProbable &&
+      availableOeuvres.includes(effectiveAiAnalysis.oeuvreProbable)
+    ) {
       return effectiveAiAnalysis.oeuvreProbable;
     }
-    return localAnalysis.oeuvreProbable;
+    if (availableOeuvres.includes(localAnalysis.oeuvreProbable)) {
+      return localAnalysis.oeuvreProbable;
+    }
+    return 'Sujet de Société Général';
   });
 
-  // Forcer "Sujet de Société Général" dès que l'élève choisit Tronc Commun, ou synchroniser l'œuvre détectée en 1ère Bac
+  // Synchroniser l'œuvre lorsqu'on change de niveau (Tronc Commun <-> 1ère Bac) ou lorsque l'analyse du sujet arrive
   useEffect(() => {
-    if (isTroncCommun) {
+    if (!availableOeuvres.includes(selectedOeuvre)) {
       setUserOeuvreOverride(null);
+      setInternalAiAnalysis(null);
       setSelectedOeuvre('Sujet de Société Général');
       return;
     }
     if (
       !userOeuvreOverride &&
-      !activeSubjectItem?.oeuvre &&
       effectiveAiAnalysis?.oeuvreProbable &&
-      OEUVRES_DATA[effectiveAiAnalysis.oeuvreProbable]
+      availableOeuvres.includes(effectiveAiAnalysis.oeuvreProbable)
     ) {
       setSelectedOeuvre(effectiveAiAnalysis.oeuvreProbable);
     }
-  }, [isTroncCommun, effectiveAiAnalysis?.oeuvreProbable, activeSubjectItem?.oeuvre, userOeuvreOverride]);
+  }, [availableOeuvres, selectedOeuvre, effectiveAiAnalysis?.oeuvreProbable, userOeuvreOverride]);
 
   useEffect(() => {
     // Si App.tsx gère déjà l'analyse du sujet validé et que l'élève n'a pas changé d'œuvre manuellement, ne pas lancer de doublon
@@ -799,10 +852,10 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
       return;
     }
 
-    const targetOeuvre = isTroncCommun
-      ? 'Sujet de Société Général'
-      : userOeuvreOverride || activeSubjectItem?.oeuvre || '';
-    const cacheKey = buildAtelierAnalysisCacheKey(cleanSujet, activeSubjectItem?.titre, targetOeuvre, effectiveLevel);
+    const targetOeuvre = userOeuvreOverride && availableOeuvres.includes(userOeuvreOverride)
+      ? userOeuvreOverride
+      : '';
+    const cacheKey = buildAtelierAnalysisCacheKey(cleanSujet, '', targetOeuvre, effectiveLevel);
     if (aiReanalyzeTick === 0 && atelierAiAnalysisCache.has(cacheKey)) {
       const cached = atelierAiAnalysisCache.get(cacheKey)!;
       setInternalAiAnalysis(cached);
@@ -825,7 +878,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           signal: controller.signal,
           body: JSON.stringify({
             sujet: cleanSujet,
-            titre: activeSubjectItem?.titre || '',
+            titre: '',
             oeuvre: targetOeuvre,
             level: effectiveLevel,
           }),
@@ -834,10 +887,13 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         if (!active) return;
 
         if (res.ok && data?.success && data?.analysis) {
+          const safeOeuvre = availableOeuvres.includes(data.analysis.oeuvreProbable)
+            ? data.analysis.oeuvreProbable
+            : 'Sujet de Société Général';
           const mergedResult: SubjectAnalysis = {
             ...analyzeSubjectText(sujet, activeSubjectItem, isTroncCommun),
             ...data.analysis,
-            oeuvreProbable: isTroncCommun ? 'Sujet de Société Général' : data.analysis.oeuvreProbable,
+            oeuvreProbable: safeOeuvre,
             cleanSubject: cleanSujet,
             isAiAnalyzed: true,
           };
@@ -867,10 +923,9 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   }, [
     sujet,
     isSubjectValidated,
-    activeSubjectItem?.titre,
-    activeSubjectItem?.oeuvre,
     isTroncCommun,
     effectiveLevel,
+    availableOeuvres,
     userOeuvreOverride,
     shouldUseOverrideAnalysis,
     precomputedAiAnalysis,
@@ -928,15 +983,13 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   const [conclOuverture, setConclOuverture] = useState('');
   const [conclValidatedText, setConclValidatedText] = useState('');
 
-  // Synchronisation dynamique dès que le sujet ou ses métadonnées changent
+  // Synchronisation dynamique dès que le sujet change (toujours "Sujet de Société Général" par défaut sauf mention explicite dans le texte)
   useEffect(() => {
     setUserOeuvreOverride(null);
-    if (isTroncCommun) {
-      setSelectedOeuvre('Sujet de Société Général');
-    } else if (activeSubjectItem?.oeuvre && OEUVRES_DATA[activeSubjectItem.oeuvre]) {
-      setSelectedOeuvre(activeSubjectItem.oeuvre);
-    } else if (subjectAnalysis.oeuvreProbable && OEUVRES_DATA[subjectAnalysis.oeuvreProbable]) {
-      setSelectedOeuvre(subjectAnalysis.oeuvreProbable);
+    setInternalAiAnalysis(null);
+    const detectedFromText = analyzeSubjectText(sujet, activeSubjectItem, isTroncCommun).oeuvreProbable;
+    if (availableOeuvres.includes(detectedFromText)) {
+      setSelectedOeuvre(detectedFromText);
     } else {
       setSelectedOeuvre('Sujet de Société Général');
     }
@@ -969,7 +1022,7 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
     setConclOuverture('');
     setShowReformulations(false);
     setSelectedStance('A');
-  }, [sujet, activeSubjectItem, initialPlanType]);
+  }, [sujet, activeSubjectItem, initialPlanType, isTroncCommun, availableOeuvres]);
 
   // Valeurs de Plan Simple selon le choix de position de l'élève (Option A ou Option B)
   const currentSimpleAvis = useMemo(() => {
@@ -1022,42 +1075,42 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
   }, [selectedStance, subjectAnalysis]);
 
   const isGeneralSociety = useMemo(() => {
-    return (
-      selectedOeuvre === 'Sujet de Société Général' ||
-      !['La Boîte à Merveilles', 'Antigone', 'Le Dernier Jour d’un Condamné'].includes(selectedOeuvre)
-    );
+    return selectedOeuvre === 'Sujet de Société Général' || !OEUVRES_DATA[selectedOeuvre];
   }, [selectedOeuvre]);
 
   const oeuvreFullLabel = useMemo(() => {
-    if (selectedOeuvre === 'La Boîte à Merveilles') {
-      return `le roman La Boîte à Merveilles d'Ahmed Sefrioui`;
-    } else if (selectedOeuvre === 'Antigone') {
-      return `la pièce Antigone de Jean Anouilh`;
-    } else if (selectedOeuvre === 'Le Dernier Jour d’un Condamné') {
-      return `le roman Le Dernier Jour d'un Condamné de Victor Hugo`;
-    }
+    if (selectedOeuvre === 'La Boîte à Merveilles') return `le roman La Boîte à Merveilles d'Ahmed Sefrioui`;
+    if (selectedOeuvre === 'Antigone') return `la pièce Antigone de Jean Anouilh`;
+    if (selectedOeuvre === 'Le Dernier Jour d’un Condamné') return `le roman Le Dernier Jour d'un Condamné de Victor Hugo`;
+    if (selectedOeuvre === 'Aux Champs') return `la nouvelle Aux Champs de Guy de Maupassant`;
+    if (selectedOeuvre === 'La Ficelle') return `la nouvelle La Ficelle de Guy de Maupassant`;
+    if (selectedOeuvre === 'Le Chevalier double') return `la nouvelle Le Chevalier double de Théophile Gautier`;
+    if (selectedOeuvre === "La Vénus d'Ille") return `la nouvelle La Vénus d'Ille de Prosper Mérimée`;
+    if (selectedOeuvre === 'Le Bourgeois gentilhomme') return `la comédie Le Bourgeois gentilhomme de Molière`;
     return `la vie quotidienne`;
   }, [selectedOeuvre]);
 
   const oeuvreReadingLabel = useMemo(() => {
-    if (selectedOeuvre === 'La Boîte à Merveilles') {
-      return `La Boîte à Merveilles d'Ahmed Sefrioui`;
-    } else if (selectedOeuvre === 'Antigone') {
-      return `la pièce Antigone de Jean Anouilh`;
-    } else if (selectedOeuvre === 'Le Dernier Jour d’un Condamné') {
-      return `Le Dernier Jour d'un Condamné de Victor Hugo`;
-    }
+    if (selectedOeuvre === 'La Boîte à Merveilles') return `La Boîte à Merveilles d'Ahmed Sefrioui`;
+    if (selectedOeuvre === 'Antigone') return `la pièce Antigone de Jean Anouilh`;
+    if (selectedOeuvre === 'Le Dernier Jour d’un Condamné') return `Le Dernier Jour d'un Condamné de Victor Hugo`;
+    if (selectedOeuvre === 'Aux Champs') return `Aux Champs de Guy de Maupassant`;
+    if (selectedOeuvre === 'La Ficelle') return `La Ficelle de Guy de Maupassant`;
+    if (selectedOeuvre === 'Le Chevalier double') return `Le Chevalier double de Théophile Gautier`;
+    if (selectedOeuvre === "La Vénus d'Ille") return `La Vénus d'Ille de Prosper Mérimée`;
+    if (selectedOeuvre === 'Le Bourgeois gentilhomme') return `Le Bourgeois gentilhomme de Molière`;
     return `la vie quotidienne`;
   }, [selectedOeuvre]);
 
   const oeuvreIntroPhrase = useMemo(() => {
-    if (selectedOeuvre === 'La Boîte à Merveilles') {
-      return `Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui`;
-    } else if (selectedOeuvre === 'Antigone') {
-      return `Dans la pièce Antigone de Jean Anouilh`;
-    } else if (selectedOeuvre === 'Le Dernier Jour d’un Condamné') {
-      return `Dans le roman Le Dernier Jour d'un Condamné de Victor Hugo`;
-    }
+    if (selectedOeuvre === 'La Boîte à Merveilles') return `Dans le roman La Boîte à Merveilles d'Ahmed Sefrioui`;
+    if (selectedOeuvre === 'Antigone') return `Dans la pièce Antigone de Jean Anouilh`;
+    if (selectedOeuvre === 'Le Dernier Jour d’un Condamné') return `Dans le roman Le Dernier Jour d'un Condamné de Victor Hugo`;
+    if (selectedOeuvre === 'Aux Champs') return `Dans la nouvelle Aux Champs de Guy de Maupassant`;
+    if (selectedOeuvre === 'La Ficelle') return `Dans la nouvelle La Ficelle de Guy de Maupassant`;
+    if (selectedOeuvre === 'Le Chevalier double') return `Dans la nouvelle Le Chevalier double de Théophile Gautier`;
+    if (selectedOeuvre === "La Vénus d'Ille") return `Dans la nouvelle La Vénus d'Ille de Prosper Mérimée`;
+    if (selectedOeuvre === 'Le Bourgeois gentilhomme') return `Dans la comédie Le Bourgeois gentilhomme de Molière`;
     return `Dans notre société actuelle`;
   }, [selectedOeuvre]);
 
@@ -2473,7 +2526,9 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           : subjectAnalysis.optionAName || currentSimpleAvis
         : '';
 
-    const reformulateOeuvre = isTroncCommun ? 'Sujet de Société Général' : selectedOeuvre;
+    const reformulateOeuvre = availableOeuvres.includes(selectedOeuvre)
+      ? selectedOeuvre
+      : 'Sujet de Société Général';
     const cacheKey = `${cleanSujet}||${effectiveLevel}||${reformulateOeuvre}||${selectedPlan}||${selectedStance}||${step}||${draftText}`;
     if (atelierReformulationCache.has(cacheKey)) {
       setIsLoadingReformulations(false);
@@ -2588,72 +2643,84 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* En Tronc Commun : on n'affiche pas les romans de 1ère Bac, uniquement Sujet de Société Général */}
-          {isTroncCommun ? (
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700">
+          {/* Menu déroulant moderne filtré par niveau : Tronc Commun (œuvres du Tronc Commun) vs 1ère Bac (œuvres 1ère Bac), avec "Sujet de Société Général" par défaut */}
+          <div ref={oeuvreDropdownRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setShowOeuvreDropdown((prev) => !prev)}
+              className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs shadow-2xs transition cursor-pointer"
+              aria-haspopup="listbox"
+              aria-expanded={showOeuvreDropdown}
+            >
               <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span className="font-semibold text-slate-900">Sujet de Société Général</span>
-            </div>
-          ) : (
-            <div ref={oeuvreDropdownRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setShowOeuvreDropdown((prev) => !prev)}
-                className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs shadow-2xs transition cursor-pointer"
-                aria-haspopup="listbox"
-                aria-expanded={showOeuvreDropdown}
-              >
-                <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                {selectedOeuvre !== 'Sujet de Société Général' && (
-                  <span className="font-semibold text-slate-700">Œuvre liée :</span>
-                )}
-                <span className="font-bold text-blue-950">{selectedOeuvre}</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-slate-600 transition-transform ${
-                    showOeuvreDropdown ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {showOeuvreDropdown && (
-                <div
-                  role="listbox"
-                  className="absolute right-0 sm:left-0 mt-1.5 min-w-full w-64 bg-white border-2 border-slate-300 rounded-xl shadow-2xl py-1.5 z-50"
-                >
-                  {Object.keys(OEUVRES_DATA).map((o) => {
-                    const isSelected = o === selectedOeuvre;
-                    return (
-                      <button
-                        key={o}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          if (o !== selectedOeuvre) {
-                            setInternalAiAnalysis(null);
-                            setDev1Exemple('');
-                            setDev2Exemple('');
-                          }
-                          setSelectedOeuvre(o);
-                          setUserOeuvreOverride(o);
-                          setAiReanalyzeTick(0);
-                          setShowOeuvreDropdown(false);
-                        }}
-                        className={`w-full text-left px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-blue-50 text-blue-950 font-bold'
-                            : 'bg-white text-slate-900 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span>{o}</span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-blue-700 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
+              {selectedOeuvre !== 'Sujet de Société Général' && (
+                <span className="font-semibold text-slate-700">Œuvre liée :</span>
               )}
-            </div>
-          )}
+              <span className="font-bold text-blue-950">{selectedOeuvre}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-600 transition-transform ${
+                  showOeuvreDropdown ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {showOeuvreDropdown && (
+              <div
+                role="listbox"
+                className="absolute right-0 sm:left-0 mt-1.5 min-w-full w-72 bg-white border-2 border-slate-300 rounded-xl shadow-2xl py-1.5 z-50"
+              >
+                <div className="px-3 py-1.5 border-b border-slate-100 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  {isTroncCommun
+                    ? 'Programme officiel • Tronc Commun'
+                    : 'Programme officiel • 1ère Année Bac'}
+                </div>
+                {availableOeuvres.map((o) => {
+                  const isSelected = o === selectedOeuvre;
+                  const meta = OEUVRES_DATA[o];
+                  const sublabel =
+                    o === 'Sujet de Société Général'
+                      ? 'Par défaut • Exemples de la vie actuelle'
+                      : meta
+                      ? `${meta.auteur}`
+                      : '';
+                  return (
+                    <button
+                      key={o}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        if (o !== selectedOeuvre) {
+                          setInternalAiAnalysis(null);
+                          setDev1Exemple('');
+                          setDev2Exemple('');
+                        }
+                        setSelectedOeuvre(o);
+                        setUserOeuvreOverride(o);
+                        setAiReanalyzeTick(0);
+                        setShowOeuvreDropdown(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-blue-50 text-blue-950 font-bold'
+                          : 'bg-white text-slate-900 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{o}</div>
+                        {sublabel && (
+                          <div className="text-[10px] text-slate-500 font-normal truncate">
+                            {sublabel}
+                          </div>
+                        )}
+                      </div>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-blue-700 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
