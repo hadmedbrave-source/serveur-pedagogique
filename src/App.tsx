@@ -56,16 +56,22 @@ import {
   signOutTeacherFirebase,
   subscribeToFirestoreSubjects,
 } from './firebase/teacherSubjectsService';
+import {
+  DEFAULT_TRONC_COMMUN_SUBJECTS,
+  getSubjectNiveau,
+  CurriculumOeuvre,
+  SubjectNiveau,
+} from './data/regionalSubjects';
 
 // ==========================================
 // DÉFINITIONS & DONNÉES PÉDAGOGIQUES INTÉGRÉES
-// (100% autonome sans dépendance de fichier externe)
 // ==========================================
 
 export interface RegionalSubject {
   id: string;
   titre: string;
-  oeuvre: 'La Boîte à Merveilles' | 'Antigone' | 'Le Dernier Jour d’un Condamné' | 'Sujet de Société Général';
+  oeuvre: CurriculumOeuvre;
+  niveau?: SubjectNiveau;
   region: string;
   annee: string;
   session: 'Session Normale' | 'Session de Rattrapage';
@@ -374,6 +380,7 @@ Partagez-vous ce constat ? Rédigez un texte argumentatif d’une vingtaine de l
     typePlanSuggere: 'Plan Analytique',
     conseilsEnseignant: "Développez la progression analytique : causes (hyperconnexion), impacts (rupture relationnelle) et solutions (moments d'échange partagés).",
   },
+  ...DEFAULT_TRONC_COMMUN_SUBJECTS,
 ];
 
 export default function App() {
@@ -388,9 +395,9 @@ export default function App() {
       {
         groupLabel: 'Tronc Commun',
         options: [
-          { value: 'Tronc Commun - Scientifique', label: 'Tronc Commun — Scientifique', detail: 'Sujets de société & réflexion' },
-          { value: 'Tronc Commun - Lettres & Sc. Humaines', label: 'Tronc Commun — Lettres & Sc. Humaines', detail: 'Sujets de société & réflexion' },
-          { value: 'Tronc Commun - Technologique', label: 'Tronc Commun — Technologique', detail: 'Sujets de société & réflexion' },
+          { value: 'Tronc Commun - Scientifique', label: 'Tronc Commun — Scientifique', detail: 'Programme officiel Tronc Commun' },
+          { value: 'Tronc Commun - Lettres & Sc. Humaines', label: 'Tronc Commun — Lettres & Sc. Humaines', detail: 'Programme officiel Tronc Commun' },
+          { value: 'Tronc Commun - Technologique', label: 'Tronc Commun — Technologique', detail: 'Programme officiel Tronc Commun' },
         ],
       },
       {
@@ -1126,10 +1133,11 @@ export default function App() {
 
   // Formulaire de dépôt & Modification Enseignant
   const [editingSubjectId, setEditingSubjectId] = useState<string | null>(null);
+  const [teacherNiveau, setTeacherNiveau] = useState<SubjectNiveau>('1ère Bac');
   const [teacherTitre, setTeacherTitre] = useState('');
-  const [teacherOeuvre, setTeacherOeuvre] = useState<RegionalSubject['oeuvre']>('La Boîte à Merveilles');
+  const [teacherOeuvre, setTeacherOeuvre] = useState<RegionalSubject['oeuvre']>('Sujet de Société Général');
   const [teacherRegion, setTeacherRegion] = useState('Académie Régionale');
-  const [teacherAnnee, setTeacherAnnee] = useState('2024');
+  const [teacherAnnee, setTeacherAnnee] = useState('2026');
   const [teacherSession, setTeacherSession] = useState<RegionalSubject['session']>('Session Normale');
   const [teacherConsigne, setTeacherConsigne] = useState('');
   const [teacherPlan, setTeacherPlan] = useState<'Plan Simple' | 'Plan Dialectique' | 'Plan Analytique'>('Plan Simple');
@@ -1178,14 +1186,22 @@ export default function App() {
 
   const normalizeDetectedOeuvre = (raw?: string): RegionalSubject['oeuvre'] | undefined => {
     if (!raw) return undefined;
-    const normalized = raw.trim().replace(/'/g, '’');
+    const trimmed = raw.trim();
+    const withCurly = trimmed.replace(/'/g, '’');
     if (
-      normalized === 'La Boîte à Merveilles' ||
-      normalized === 'Antigone' ||
-      normalized === 'Le Dernier Jour d’un Condamné' ||
-      normalized === 'Sujet de Société Général'
+      withCurly === 'La Boîte à Merveilles' ||
+      withCurly === 'Antigone' ||
+      withCurly === 'Le Dernier Jour d’un Condamné' ||
+      withCurly === 'Aux Champs' ||
+      withCurly === 'La Ficelle' ||
+      withCurly === 'Le Chevalier double' ||
+      withCurly === 'Le Bourgeois gentilhomme' ||
+      withCurly === 'Sujet de Société Général'
     ) {
-      return normalized;
+      return withCurly;
+    }
+    if (withCurly === 'La Vénus d’Ille') {
+      return "La Vénus d'Ille";
     }
     return undefined;
   };
@@ -1227,7 +1243,7 @@ export default function App() {
       setTeacherThemeDetectError(null);
     };
 
-    const cacheKey = buildAtelierAnalysisCacheKey(cleanConsigne, '', '');
+    const cacheKey = buildAtelierAnalysisCacheKey(cleanConsigne, '', '', teacherNiveau);
     const cached = atelierAiAnalysisCache.get(cacheKey);
     if (cached && cached.themeName) {
       const fromCache = {
@@ -1265,6 +1281,7 @@ export default function App() {
             sujet: cleanConsigne,
             titre: '',
             oeuvre: '',
+            level: teacherNiveau,
           }),
         });
         const data = await res.json().catch(() => null);
@@ -1331,6 +1348,11 @@ export default function App() {
 
   const handleOpenTeacherModal = () => {
     if (isTeacherAuthenticated) {
+      if (!editingSubjectId) {
+        setTeacherNiveau(isTroncCommun ? 'Tronc Commun' : '1ère Bac');
+        setTeacherOeuvre('Sujet de Société Général');
+        setTeacherRegion(isTroncCommun ? 'Programme Tronc Commun' : 'Académie Régionale');
+      }
       setShowTeacherModal(true);
     } else {
       setTeacherAuthError('');
@@ -1346,6 +1368,7 @@ export default function App() {
       return;
     }
     setEditingSubjectId(subjectItem.id);
+    setTeacherNiveau(getSubjectNiveau(subjectItem));
     setTeacherTitre(subjectItem.titre);
     teacherTitreRef.current = subjectItem.titre;
     teacherTitreAutoFilledRef.current = false;
@@ -1367,6 +1390,7 @@ export default function App() {
 
   const handleResetTeacherFormToNew = () => {
     setEditingSubjectId(null);
+    setTeacherNiveau(isTroncCommun ? 'Tronc Commun' : '1ère Bac');
     setTeacherTitre('');
     teacherTitreRef.current = '';
     teacherTitreAutoFilledRef.current = false;
@@ -1374,9 +1398,9 @@ export default function App() {
     teacherPlanManualRef.current = false;
     setTeacherThemeAutoDetected(false);
     setTeacherThemeDetectError(null);
-    setTeacherOeuvre('La Boîte à Merveilles');
-    setTeacherRegion('Académie Régionale');
-    setTeacherAnnee('2024');
+    setTeacherOeuvre('Sujet de Société Général');
+    setTeacherRegion(isTroncCommun ? 'Programme Tronc Commun' : 'Académie Régionale');
+    setTeacherAnnee('2026');
     setTeacherSession('Session Normale');
     setTeacherConsigne('');
     setTeacherPlan('Plan Simple');
@@ -1552,7 +1576,8 @@ export default function App() {
       id: targetId,
       titre: resolvedTitre,
       oeuvre: resolvedOeuvre,
-      region: teacherRegion.trim() || 'Académie Régionale',
+      niveau: teacherNiveau,
+      region: teacherRegion.trim() || (teacherNiveau === 'Tronc Commun' ? 'Programme Tronc Commun' : 'Académie Régionale'),
       annee: teacherAnnee.trim() || '2026',
       session: teacherSession,
       consigne: cleanConsigne,
@@ -1717,8 +1742,25 @@ export default function App() {
     }
   };
 
+  // Synchronisation automatique lorsque l'élève change de niveau (Tronc Commun <-> 1ère Bac)
+  useEffect(() => {
+    setSelectedOeuvreFilter('TOUTES');
+    const targetNiveau: SubjectNiveau = isTroncCommun ? 'Tronc Commun' : '1ère Bac';
+    if (activeSubjectItem && getSubjectNiveau(activeSubjectItem) !== targetNiveau) {
+      setActiveSubjectItem(null);
+      setSujet('');
+      setIsSubjectValidated(false);
+      setValidatedSubjectAiAnalysis(null);
+    }
+  }, [isTroncCommun]);
+
+  const levelSubjects = React.useMemo(() => {
+    const targetNiveau: SubjectNiveau = isTroncCommun ? 'Tronc Commun' : '1ère Bac';
+    return regionalSubjects.filter((item) => getSubjectNiveau(item) === targetNiveau);
+  }, [regionalSubjects, isTroncCommun]);
+
   const filteredSubjects = React.useMemo(() => {
-    return regionalSubjects.filter((item) => {
+    return levelSubjects.filter((item) => {
       const matchOeuvre =
         selectedOeuvreFilter === 'TOUTES' ||
         (selectedOeuvreFilter === 'ENSEIGNANT' && item.sourceEnseignant) ||
@@ -1736,7 +1778,7 @@ export default function App() {
         item.oeuvre.toLowerCase().includes(q)
       );
     });
-  }, [regionalSubjects, selectedOeuvreFilter, searchQuery]);
+  }, [levelSubjects, selectedOeuvreFilter, searchQuery]);
 
   // Compteur officiel des lignes manuscrites (Norme Bac : 20 à 25 lignes)
   const lineCount = React.useMemo(() => {
@@ -6002,10 +6044,12 @@ export default function App() {
               </div>
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <h2 className="font-outfit font-bold text-xs sm:text-sm tracking-wide text-white truncate">
-                  Bibliothèque de Sujets Régionaux Officiels
+                  {isTroncCommun
+                    ? 'Bibliothèque de Sujets — Programme Tronc Commun'
+                    : 'Bibliothèque de Sujets Régionaux Officiels'}
                 </h2>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30 shrink-0">
-                  {regionalSubjects.length} Sujets
+                  {levelSubjects.length} Sujets
                 </span>
               </div>
             </div>
@@ -6090,14 +6134,26 @@ export default function App() {
               {/* Filtres par œuvre & Recherche */}
               <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between mb-4">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    { id: 'TOUTES', label: 'Toutes les Œuvres' },
-                    { id: 'La Boîte à Merveilles', label: 'La Boîte à Merveilles' },
-                    { id: 'Antigone', label: 'Antigone' },
-                    { id: 'Le Dernier Jour d’un Condamné', label: 'Le Dernier Jour' },
-                    { id: 'Sujet de Société Général', label: 'Sujets de Société' },
-                    { id: 'ENSEIGNANT', label: `🎓 Déposés Enseignant (${regionalSubjects.filter((s) => s.sourceEnseignant).length})` },
-                  ].map((tab) => (
+                  {(isTroncCommun
+                    ? [
+                        { id: 'TOUTES', label: 'Toutes les Œuvres' },
+                        { id: 'Aux Champs', label: 'Aux Champs' },
+                        { id: 'La Ficelle', label: 'La Ficelle' },
+                        { id: 'Le Chevalier double', label: 'Le Chevalier double' },
+                        { id: "La Vénus d'Ille", label: "La Vénus d'Ille" },
+                        { id: 'Le Bourgeois gentilhomme', label: 'Le Bourgeois gentilhomme' },
+                        { id: 'Sujet de Société Général', label: 'Sujets de Société' },
+                        { id: 'ENSEIGNANT', label: `🎓 Déposés Enseignant (${levelSubjects.filter((s) => s.sourceEnseignant).length})` },
+                      ]
+                    : [
+                        { id: 'TOUTES', label: 'Toutes les Œuvres' },
+                        { id: 'La Boîte à Merveilles', label: 'La Boîte à Merveilles' },
+                        { id: 'Antigone', label: 'Antigone' },
+                        { id: 'Le Dernier Jour d’un Condamné', label: 'Le Dernier Jour' },
+                        { id: 'Sujet de Société Général', label: 'Sujets de Société' },
+                        { id: 'ENSEIGNANT', label: `🎓 Déposés Enseignant (${levelSubjects.filter((s) => s.sourceEnseignant).length})` },
+                      ]
+                  ).map((tab) => (
                     <button
                       key={tab.id}
                       type="button"
@@ -6119,7 +6175,7 @@ export default function App() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filtrer (mot-clé, région, 2023)..."
+                    placeholder={isTroncCommun ? 'Filtrer (mot-clé, œuvre, thème)...' : 'Filtrer (mot-clé, région, 2023)...'}
                     className="w-full pl-9 pr-8 py-1.5 bg-slate-950/60 border border-white/20 rounded-lg text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-400"
                   />
                   {searchQuery && (
@@ -6134,7 +6190,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Liste de cartes des annales régionales */}
+              {/* Liste de cartes des sujets officiels du niveau actif */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 max-h-[480px] overflow-y-auto pr-1">
                 {filteredSubjects.length === 0 ? (
                   <div className="col-span-2 py-8 text-center text-slate-400 text-xs bg-slate-950/30 rounded-xl border border-white/10">
@@ -6151,12 +6207,16 @@ export default function App() {
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                                item.oeuvre === 'La Boîte à Merveilles'
+                                item.oeuvre === 'La Boîte à Merveilles' || item.oeuvre === 'Aux Champs'
                                   ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                  : item.oeuvre === 'Antigone'
+                                  : item.oeuvre === 'Antigone' || item.oeuvre === 'Le Chevalier double'
                                   ? 'bg-purple-100 text-purple-800 border border-purple-300'
-                                  : item.oeuvre === 'Le Dernier Jour d’un Condamné'
+                                  : item.oeuvre === 'Le Dernier Jour d’un Condamné' || item.oeuvre === 'La Ficelle'
                                   ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                                  : item.oeuvre === "La Vénus d'Ille"
+                                  ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                  : item.oeuvre === 'Le Bourgeois gentilhomme'
+                                  ? 'bg-indigo-100 text-indigo-800 border border-indigo-300'
                                   : 'bg-sky-100 text-sky-800 border border-sky-300'
                               }`}
                             >
@@ -7948,16 +8008,27 @@ export default function App() {
                   <optgroup label="🎓 Sujets Déposés par l'Enseignant">
                     {regionalSubjects.filter((s) => s.sourceEnseignant).map((s) => (
                       <option key={s.id} value={s.id}>
-                        🎓 {s.titre} ({s.oeuvre} • {s.annee})
+                        🎓 [{getSubjectNiveau(s)}] {s.titre} ({s.oeuvre} • {s.annee})
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="🏛️ Autres Sujets Proposés par la Plateforme">
-                    {regionalSubjects.filter((s) => !s.sourceEnseignant).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        🏛️ {s.titre} ({s.oeuvre} • {s.annee})
-                      </option>
-                    ))}
+                  <optgroup label="🏛️ Sujets du Programme Tronc Commun">
+                    {regionalSubjects
+                      .filter((s) => !s.sourceEnseignant && getSubjectNiveau(s) === 'Tronc Commun')
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          📘 [Tronc Commun] {s.titre} ({s.oeuvre})
+                        </option>
+                      ))}
+                  </optgroup>
+                  <optgroup label="🏛️ Sujets Régionaux (1ère Bac)">
+                    {regionalSubjects
+                      .filter((s) => !s.sourceEnseignant && getSubjectNiveau(s) === '1ère Bac')
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          🏛️ [1ère Bac] {s.titre} ({s.oeuvre} • {s.annee})
+                        </option>
+                      ))}
                   </optgroup>
                 </select>
               </div>
@@ -8023,7 +8094,31 @@ export default function App() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                    Niveau Scolaire
+                  </label>
+                  <select
+                    value={teacherNiveau}
+                    onChange={(e) => {
+                      const nextLevel = e.target.value as SubjectNiveau;
+                      setTeacherNiveau(nextLevel);
+                      teacherOeuvreManualRef.current = false;
+                      setTeacherOeuvre('Sujet de Société Général');
+                      if (nextLevel === 'Tronc Commun' && teacherRegion === 'Académie Régionale') {
+                        setTeacherRegion('Programme Tronc Commun');
+                      } else if (nextLevel === '1ère Bac' && teacherRegion === 'Programme Tronc Commun') {
+                        setTeacherRegion('Académie Régionale');
+                      }
+                    }}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-slate-900 outline-none transition cursor-pointer"
+                  >
+                    <option value="1ère Bac">1ère Année Bac</option>
+                    <option value="Tronc Commun">Tronc Commun</option>
+                  </select>
+                </div>
+
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
                     Œuvre au Programme
@@ -8036,10 +8131,22 @@ export default function App() {
                     }}
                     className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-slate-900 outline-none transition cursor-pointer"
                   >
-                    <option value="La Boîte à Merveilles">La Boîte à Merveilles</option>
-                    <option value="Antigone">Antigone</option>
-                    <option value="Le Dernier Jour d’un Condamné">Le Dernier Jour d’un Condamné</option>
                     <option value="Sujet de Société Général">Sujet de Société Général</option>
+                    {teacherNiveau === 'Tronc Commun' ? (
+                      <>
+                        <option value="Aux Champs">Aux Champs (Maupassant)</option>
+                        <option value="La Ficelle">La Ficelle (Maupassant)</option>
+                        <option value="Le Chevalier double">Le Chevalier double (Gautier)</option>
+                        <option value="La Vénus d'Ille">La Vénus d'Ille (Mérimée)</option>
+                        <option value="Le Bourgeois gentilhomme">Le Bourgeois gentilhomme (Molière)</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="La Boîte à Merveilles">La Boîte à Merveilles</option>
+                        <option value="Antigone">Antigone</option>
+                        <option value="Le Dernier Jour d’un Condamné">Le Dernier Jour d’un Condamné</option>
+                      </>
+                    )}
                   </select>
                 </div>
 
