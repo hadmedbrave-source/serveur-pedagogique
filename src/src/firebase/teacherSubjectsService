@@ -21,7 +21,22 @@ const ALLOWED_OEUVRES = new Set([
   'La Boîte à Merveilles',
   'Antigone',
   'Le Dernier Jour d’un Condamné',
+  'Aux Champs',
+  'La Ficelle',
+  'Le Chevalier double',
+  "La Vénus d'Ille",
+  'Le Bourgeois gentilhomme',
   'Sujet de Société Général',
+]);
+
+const ALLOWED_NIVEAUX = new Set(['1ère Bac', 'Tronc Commun']);
+
+const TRONC_COMMUN_OEUVRES = new Set([
+  'Aux Champs',
+  'La Ficelle',
+  'Le Chevalier double',
+  "La Vénus d'Ille",
+  'Le Bourgeois gentilhomme',
 ]);
 
 const ALLOWED_SESSIONS = new Set(['Session Normale', 'Session de Rattrapage']);
@@ -31,7 +46,17 @@ const ALLOWED_PLANS = new Set(['Plan Simple', 'Plan Dialectique', 'Plan Analytiq
 export interface FirestoreTeacherSubject {
   id: string;
   titre: string;
-  oeuvre: 'La Boîte à Merveilles' | 'Antigone' | 'Le Dernier Jour d’un Condamné' | 'Sujet de Société Général';
+  oeuvre:
+    | 'La Boîte à Merveilles'
+    | 'Antigone'
+    | 'Le Dernier Jour d’un Condamné'
+    | 'Aux Champs'
+    | 'La Ficelle'
+    | 'Le Chevalier double'
+    | "La Vénus d'Ille"
+    | 'Le Bourgeois gentilhomme'
+    | 'Sujet de Société Général';
+  niveau?: '1ère Bac' | 'Tronc Commun';
   region: string;
   annee: string;
   session: 'Session Normale' | 'Session de Rattrapage';
@@ -63,7 +88,7 @@ export async function signInTeacherWithGoogle(): Promise<{
       await signOut(auth);
       return {
         success: false,
-        message: `Le compte ${user.email || 'sélectionné'} n'est pas habilité. Veuillez vous connecter avec le compte enseignant ${TEACHER_ADMIN_EMAIL}.`,
+        message: "Ce compte Google n'est pas habilité. Veuillez vous connecter avec le compte Google enseignant autorisé.",
       };
     }
     return { success: true, user };
@@ -79,6 +104,19 @@ export async function signInTeacherWithGoogle(): Promise<{
       return {
         success: false,
         message: 'Le navigateur a bloqué la fenêtre de connexion Google. Veuillez autoriser les pop-ups puis réessayer.',
+      };
+    }
+    if (code === 'auth/unauthorized-domain') {
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'ce domaine';
+      return {
+        success: false,
+        message: `Le domaine « ${currentHost} » n'est pas encore autorisé dans Firebase Authentication. Ajoutez « ${currentHost} » dans Firebase Console → Authentication → Settings → Authorized domains, puis réessayez.`,
+      };
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return {
+        success: false,
+        message: 'La connexion Google n’est pas activée dans Firebase Authentication. Activez le fournisseur Google dans Firebase Console.',
       };
     }
     return {
@@ -101,16 +139,26 @@ function sanitizeId(rawId: string): string {
   return cleaned || `prof-${Date.now()}`;
 }
 
+function normalizeOeuvreValue(raw: unknown): FirestoreTeacherSubject['oeuvre'] {
+  const str = typeof raw === 'string' ? raw.trim() : '';
+  if (str === "Le Dernier Jour d'un Condamné") return 'Le Dernier Jour d’un Condamné';
+  if (str === 'La Vénus d’Ille') return "La Vénus d'Ille";
+  if (ALLOWED_OEUVRES.has(str)) {
+    return str as FirestoreTeacherSubject['oeuvre'];
+  }
+  return 'Sujet de Société Général';
+}
+
 function sanitizeSubjectPayload(sub: FirestoreTeacherSubject) {
   const safeId = sanitizeId(sub.id);
   const safeTitre = (sub.titre || 'Sujet officiel').trim().slice(0, 300) || 'Sujet officiel';
-  const normalizedOeuvre =
-    sub.oeuvre === ("Le Dernier Jour d'un Condamné" as any)
-      ? 'Le Dernier Jour d’un Condamné'
-      : sub.oeuvre;
-  const safeOeuvre = ALLOWED_OEUVRES.has(normalizedOeuvre)
-    ? normalizedOeuvre
-    : 'Sujet de Société Général';
+  const safeOeuvre = normalizeOeuvreValue(sub.oeuvre);
+  const safeNiveau: '1ère Bac' | 'Tronc Commun' =
+    sub.niveau && ALLOWED_NIVEAUX.has(sub.niveau)
+      ? sub.niveau
+      : TRONC_COMMUN_OEUVRES.has(safeOeuvre) || safeId.startsWith('tc-')
+      ? 'Tronc Commun'
+      : '1ère Bac';
   const safeRegion = (sub.region || 'Académie Régionale').trim().slice(0, 150) || 'Académie Régionale';
   const safeAnnee = (sub.annee || '2026').trim().slice(0, 20) || '2026';
   const safeSession = ALLOWED_SESSIONS.has(sub.session) ? sub.session : 'Session Normale';
@@ -132,6 +180,7 @@ function sanitizeSubjectPayload(sub: FirestoreTeacherSubject) {
     id: safeId,
     titre: safeTitre,
     oeuvre: safeOeuvre,
+    niveau: safeNiveau,
     region: safeRegion,
     annee: safeAnnee,
     session: safeSession,
@@ -159,12 +208,19 @@ export function subscribeToFirestoreSubjects(
       const items: FirestoreTeacherSubject[] = snapshot.docs.map((docSnap) => {
         const data = docSnap.data();
         const updatedAt = data.updatedAt as Timestamp | undefined;
+        const normalizedOeuvre = normalizeOeuvreValue(data.oeuvre);
+        const docId = typeof data.id === 'string' ? data.id : docSnap.id;
+        const resolvedNiveau: '1ère Bac' | 'Tronc Commun' =
+          typeof data.niveau === 'string' && ALLOWED_NIVEAUX.has(data.niveau)
+            ? (data.niveau as '1ère Bac' | 'Tronc Commun')
+            : TRONC_COMMUN_OEUVRES.has(normalizedOeuvre) || docId.startsWith('tc-')
+            ? 'Tronc Commun'
+            : '1ère Bac';
         return {
-          id: typeof data.id === 'string' ? data.id : docSnap.id,
+          id: docId,
           titre: String(data.titre || ''),
-          oeuvre: (ALLOWED_OEUVRES.has(data.oeuvre)
-            ? data.oeuvre
-            : 'Sujet de Société Général') as FirestoreTeacherSubject['oeuvre'],
+          oeuvre: normalizedOeuvre,
+          niveau: resolvedNiveau,
           region: String(data.region || 'Académie Régionale'),
           annee: String(data.annee || '2026'),
           session: (ALLOWED_SESSIONS.has(data.session)
@@ -228,6 +284,7 @@ export async function saveTeacherSubjectToFirestore(
       await updateDoc(docRef, {
         titre: sanitized.titre,
         oeuvre: sanitized.oeuvre,
+        niveau: sanitized.niveau,
         region: sanitized.region,
         annee: sanitized.annee,
         session: sanitized.session,
