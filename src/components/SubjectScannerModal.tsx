@@ -12,6 +12,7 @@ import {
   X,
   AlertCircle,
 } from 'lucide-react';
+import type { GradingBareme } from '../types/bareme';
 
 interface CropRect {
   x: number; // 0..1
@@ -38,7 +39,11 @@ interface SubjectScannerModalProps {
   targetLabel?: string;
   getAuthHeaders: () => Record<string, string>;
   onClose: () => void;
-  onTextExtracted: (extractedText: string, insertMode?: 'replace' | 'append') => void;
+  onTextExtracted: (
+    extractedText: string,
+    insertMode?: 'replace' | 'append',
+    extractedBareme?: GradingBareme | null
+  ) => void;
   onSessionExpired?: (message?: string) => void;
 }
 
@@ -393,7 +398,11 @@ export const SubjectScannerModal: React.FC<SubjectScannerModalProps> = ({
 
       const resolvedInsertMode: 'append' | 'replace' =
         isEssayMode && hasExistingText ? insertMode : 'replace';
-      onTextExtracted(String(data.text).trim(), resolvedInsertMode);
+      const detectedBareme: GradingBareme | null =
+        !isEssayMode && data?.bareme && Array.isArray(data.bareme.criteria) && data.bareme.criteria.length > 0
+          ? data.bareme
+          : null;
+      onTextExtracted(String(data.text).trim(), resolvedInsertMode, detectedBareme);
       onClose();
     } catch {
       setErrorMessage('Erreur de connexion lors de la lecture de la photo. Veuillez réessayer.');
