@@ -683,8 +683,11 @@ app.post('/api/teacher-subjects', (req, res) => {
   const subId = newSub.id || `teacher-${Date.now()}`;
   const filtered = current.filter((s) => s.id !== subId);
   const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const normalizedBareme = newSub.bareme ? normalizeScannedBareme(newSub.bareme) : null;
+  const { bareme: _ignoredBareme, ...restNewSub } = newSub;
   const entry = {
-    ...newSub,
+    ...restNewSub,
+    ...(normalizedBareme ? { bareme: normalizedBareme } : {}),
     id: subId,
     sourceEnseignant: true,
     isModifiedByTeacher: true,
@@ -706,8 +709,11 @@ app.put('/api/teacher-subjects/:id', (req, res) => {
   const current = loadTeacherSubjects();
   const filtered = current.filter((s) => s.id !== id);
   const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const normalizedBareme = updateData.bareme ? normalizeScannedBareme(updateData.bareme) : null;
+  const { bareme: _ignoredBareme, ...restUpdateData } = updateData;
   const entry = {
-    ...updateData,
+    ...restUpdateData,
+    ...(normalizedBareme ? { bareme: normalizedBareme } : {}),
     id,
     sourceEnseignant: true,
     isModifiedByTeacher: true,
