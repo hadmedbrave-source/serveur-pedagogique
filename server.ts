@@ -677,8 +677,11 @@ app.post('/api/teacher-subjects', (req, res) => {
   // Retirer l'ancienne version si elle existait déjà (y compris marqueur isDeleted)
   const filtered = current.filter((s: any) => s.id !== subId);
   const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const normalizedBareme = newSub.bareme ? normalizeScannedBareme(newSub.bareme) : null;
+  const { bareme: _ignoredBareme, ...restNewSub } = newSub;
   const entry = {
-    ...newSub,
+    ...restNewSub,
+    ...(normalizedBareme ? { bareme: normalizedBareme } : {}),
     id: subId,
     sourceEnseignant: true,
     isModifiedByTeacher: true,
@@ -688,7 +691,7 @@ app.post('/api/teacher-subjects', (req, res) => {
   };
   filtered.unshift(entry);
   saveTeacherSubjects(filtered);
-  console.log(`[SERVEUR] Sujet ${subId} enregistré/modifié par l'enseignant avec succès.`);
+  console.log(`[SERVEUR] Sujet ${subId} enregistré/modifié par l'enseignant avec succès${normalizedBareme ? ` (barème /${normalizedBareme.total} • ${normalizedBareme.criteria.length} critères)` : ''}.`);
   return res.json({ success: true, subject: entry, subjects: filtered });
 });
 
@@ -701,8 +704,11 @@ app.put('/api/teacher-subjects/:id', (req, res) => {
   const current = loadTeacherSubjects();
   const filtered = current.filter((s: any) => s.id !== id);
   const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const normalizedBareme = updateData.bareme ? normalizeScannedBareme(updateData.bareme) : null;
+  const { bareme: _ignoredBareme, ...restUpdateData } = updateData;
   const entry = {
-    ...updateData,
+    ...restUpdateData,
+    ...(normalizedBareme ? { bareme: normalizedBareme } : {}),
     id,
     sourceEnseignant: true,
     isModifiedByTeacher: true,
@@ -712,7 +718,7 @@ app.put('/api/teacher-subjects/:id', (req, res) => {
   };
   filtered.unshift(entry);
   saveTeacherSubjects(filtered);
-  console.log(`[SERVEUR] Sujet ${id} mis à jour par l'enseignant avec succès.`);
+  console.log(`[SERVEUR] Sujet ${id} mis à jour par l'enseignant avec succès${normalizedBareme ? ` (barème /${normalizedBareme.total} • ${normalizedBareme.criteria.length} critères)` : ''}.`);
   return res.json({ success: true, subject: entry, subjects: filtered });
 });
 
