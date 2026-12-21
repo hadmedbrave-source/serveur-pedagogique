@@ -54,6 +54,7 @@ import {
   GradingGridResult,
   formatBaremeNumber,
   parseBaremeFromSubjectText,
+  sanitizeBareme,
 } from './types/bareme';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { auth } from './firebase/config';
@@ -87,6 +88,7 @@ export interface RegionalSubject {
   consigne: string;
   typePlanSuggere?: 'Plan Simple' | 'Plan Dialectique' | 'Plan Analytique';
   conseilsEnseignant?: string;
+  bareme?: GradingBareme;
   dateAjout?: string;
   sourceEnseignant?: boolean;
   isModifiedByTeacher?: boolean;
@@ -1151,6 +1153,7 @@ export default function App() {
   const [teacherConsigne, setTeacherConsigne] = useState('');
   const [teacherPlan, setTeacherPlan] = useState<'Plan Simple' | 'Plan Dialectique' | 'Plan Analytique'>('Plan Simple');
   const [teacherConseils, setTeacherConseils] = useState('');
+  const [teacherBareme, setTeacherBareme] = useState<GradingBareme | null>(null);
   const [teacherFormError, setTeacherFormError] = useState('');
   const [teacherFormSuccess, setTeacherFormSuccess] = useState(false);
   const [isDetectingTeacherTheme, setIsDetectingTeacherTheme] = useState(false);
@@ -1392,6 +1395,9 @@ export default function App() {
     setTeacherConsigne(subjectItem.consigne);
     setTeacherPlan(subjectItem.typePlanSuggere || 'Plan Simple');
     setTeacherConseils(subjectItem.conseilsEnseignant || '');
+    setTeacherBareme(
+      sanitizeBareme(subjectItem.bareme) || parseBaremeFromSubjectText(subjectItem.consigne) || null
+    );
     setTeacherFormError('');
     setTeacherFormSuccess(false);
     setShowTeacherModal(true);
@@ -1414,6 +1420,7 @@ export default function App() {
     setTeacherConsigne('');
     setTeacherPlan('Plan Simple');
     setTeacherConseils('');
+    setTeacherBareme(null);
     setTeacherFormError('');
     setTeacherFormSuccess(false);
   };
@@ -1516,8 +1523,9 @@ export default function App() {
   const handleLoadSubject = (subjectItem: RegionalSubject) => {
     setActiveSubjectItem(subjectItem);
     setSujet(subjectItem.consigne);
-    const detectedFromLib = parseBaremeFromSubjectText(subjectItem.consigne);
-    setActiveBareme(detectedFromLib || DEFAULT_BAREME);
+    const savedOrDetectedBareme =
+      sanitizeBareme(subjectItem.bareme) || parseBaremeFromSubjectText(subjectItem.consigne);
+    setActiveBareme(savedOrDetectedBareme || DEFAULT_BAREME);
     setCriterionScores([]);
     setIsSubjectValidated(true);
     if (subjectItem.typePlanSuggere === 'Plan Simple') {
@@ -1527,7 +1535,11 @@ export default function App() {
     } else if (subjectItem.typePlanSuggere === 'Plan Analytique') {
       setDetectedPlanType('ANALYTIQUE');
     }
-    setSubjectLoadNotice(`Sujet officiel « ${subjectItem.titre} » chargé avec succès !`);
+    setSubjectLoadNotice(
+      savedOrDetectedBareme
+        ? `Sujet officiel « ${subjectItem.titre} » chargé avec son barème imposé (/${formatBaremeNumber(savedOrDetectedBareme.total)} pts • ${savedOrDetectedBareme.criteria.length} critères) !`
+        : `Sujet officiel « ${subjectItem.titre} » chargé avec succès !`
+    );
     setTimeout(() => setSubjectLoadNotice(null), 4500);
 
     const el = document.getElementById('sujet');
@@ -1584,6 +1596,9 @@ export default function App() {
       ' à ' +
       new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
+    const resolvedTeacherBareme =
+      sanitizeBareme(teacherBareme) || parseBaremeFromSubjectText(cleanConsigne) || undefined;
+
     const updatedSub: RegionalSubject = {
       id: targetId,
       titre: resolvedTitre,
@@ -1595,6 +1610,7 @@ export default function App() {
       consigne: cleanConsigne,
       typePlanSuggere: resolvedPlan,
       conseilsEnseignant: teacherConseils.trim() || undefined,
+      bareme: resolvedTeacherBareme,
       dateAjout: existingSub?.dateAjout || new Date().toLocaleDateString('fr-FR'),
       dateModif: nowStr,
       sourceEnseignant: true,
@@ -1614,10 +1630,15 @@ export default function App() {
       return [updatedSub, ...filtered];
     });
 
-    // 3. Synchroniser le sujet actif s'il est en cours d'édition dans l'espace principal
+    // 3. Synchroniser le sujet actif et la barre de critères avec le barème enregistré
     if (activeSubjectItem && activeSubjectItem.id === targetId) {
       setActiveSubjectItem(updatedSub);
       setSujet(updatedSub.consigne);
+      setActiveBareme(updatedSub.bareme || DEFAULT_BAREME);
+      setCriterionScores([]);
+    } else if (updatedSub.bareme) {
+      setActiveBareme(updatedSub.bareme);
+      setCriterionScores([]);
     }
 
     // 4. Sauvegarde Cloud permanente dans Firebase Firestore (si connecté avec le compte Google enseignant)
@@ -6241,6 +6262,30 @@ export default function App() {
                           « {item.consigne.slice(0, 160)}... »
                         </p>
 
+                        {item.bareme && item.bareme.criteria && item.bareme.criteria.length > 0 && (
+                          <div className="text-[10.5px] text-teal-950 bg-teal-50/90 border border-teal-200 p-2 rounded-lg mb-2 space-y-1">
+                            <div className="flex items-center justify-between gap-2 font-extrabold text-teal-900">
+                              <span className="flex items-center gap-1">
+                                <Scale className="w-3 h-3 text-teal-700 shrink-0" />
+                                <span>Barème enregistré : /{formatBaremeNumber(item.bareme.total)} pts</span>
+                              </span>
+                              <span className="text-[10px] font-bold text-teal-700">
+                                {item.bareme.criteria.length} critères
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {item.bareme.criteria.map((c) => (
+                                <span
+                                  key={c.id}
+                                  className="px-1.5 py-0.5 rounded bg-white border border-teal-200/90 text-[10px] font-semibold text-slate-700"
+                                >
+                                  {c.label} <strong className="text-teal-800">{formatBaremeNumber(c.maxPoints)}pt</strong>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {item.conseilsEnseignant && (
                           <div className="text-[11px] text-amber-900 bg-amber-50/80 border border-amber-200 p-1.5 rounded-md mb-2 flex items-start gap-1.5 font-medium">
                             <BookOpen className="w-3 h-3 text-amber-600 shrink-0 mt-0.5" />
@@ -8266,10 +8311,66 @@ export default function App() {
                 <textarea
                   rows={4}
                   value={teacherConsigne}
-                  onChange={(e) => setTeacherConsigne(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setTeacherConsigne(nextVal);
+                    if (!teacherBareme) {
+                      const parsed = parseBaremeFromSubjectText(nextVal);
+                      if (parsed) {
+                        setTeacherBareme(parsed);
+                        setActiveBareme(parsed);
+                        setCriterionScores([]);
+                      }
+                    }
+                  }}
                   placeholder="Saisissez ici le texte officiel de la consigne ou utilisez « Scanner un sujet papier »..."
                   className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm text-slate-900 focus:bg-white focus:border-slate-900 outline-none transition resize-y font-mono text-[12px]"
                 />
+
+                {/* Aperçu en direct du barème extrait lors du scan (enregistré avec le sujet) */}
+                {teacherBareme && teacherBareme.criteria.length > 0 ? (
+                  <div className="mt-2.5 p-3 rounded-xl bg-teal-50/90 border border-teal-300 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-teal-950">
+                        <Scale className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                        <span>
+                          Barème détecté et prêt à être enregistré (/{formatBaremeNumber(teacherBareme.total)} pts)
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTeacherBareme(null);
+                          setActiveBareme(DEFAULT_BAREME);
+                          setCriterionScores([]);
+                        }}
+                        className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 flex items-center gap-1 transition cursor-pointer"
+                        title="Revenir au barème standard sur 10"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Barème standard (/10)</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {teacherBareme.criteria.map((crit) => (
+                        <span
+                          key={crit.id}
+                          className="px-2.5 py-1 rounded-full bg-white border border-teal-200 text-[11px] font-bold text-slate-800 shadow-2xs"
+                        >
+                          {crit.label}{' '}
+                          <strong className="text-teal-700">{formatBaremeNumber(crit.maxPoints)}pt</strong>
+                        </span>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-teal-800 font-medium">
+                      La barre de critères a été mise à jour automatiquement. Ce barème sera conservé avec le sujet pour tous les élèves.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-1.5 text-[11px] text-slate-500 font-medium">
+                    Astuce : si la photo scannée inclut un barème (ex. sur 10 ou sur 20 avec des critères précis), il est extrait automatiquement et enregistré avec le sujet.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -8455,8 +8556,20 @@ export default function App() {
         onTextExtracted={(extractedText, insertMode, extractedBareme) => {
           if (scannerTarget === 'teacher') {
             setTeacherConsigne(extractedText);
-            setTeacherScanNotice('Consigne scannée et insérée automatiquement ! Le thème se détecte automatiquement.');
-            setTimeout(() => setTeacherScanNotice(null), 6000);
+            const resolvedBareme =
+              sanitizeBareme(extractedBareme) || parseBaremeFromSubjectText(extractedText) || null;
+            if (resolvedBareme && resolvedBareme.criteria.length > 0) {
+              setTeacherBareme(resolvedBareme);
+              setActiveBareme(resolvedBareme);
+              setCriterionScores([]);
+              setTeacherScanNotice(
+                `Sujet et barème imposé (/${formatBaremeNumber(resolvedBareme.total)} pts • ${resolvedBareme.criteria.length} critères) extraits ! La barre de critères a été mise à jour et sera enregistrée avec ce sujet.`
+              );
+            } else {
+              setTeacherBareme(null);
+              setTeacherScanNotice('Consigne scannée et insérée automatiquement ! Le thème se détecte automatiquement.');
+            }
+            setTimeout(() => setTeacherScanNotice(null), 9000);
             void detectTeacherSubjectMetadata(extractedText, {
               forceFillTitre: !teacherTitreRef.current.trim() || teacherTitreAutoFilledRef.current,
             });
