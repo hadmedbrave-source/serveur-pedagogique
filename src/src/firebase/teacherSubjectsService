@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   onSnapshot,
@@ -13,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { signInWithPopup, signOut, User } from 'firebase/auth';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './config';
+import { GradingBareme, sanitizeBareme } from '../types/bareme';
 
 export const TEACHER_ADMIN_EMAIL = 'hadmed.brave@gmail.com';
 const COLLECTION_NAME = 'teacher_subjects';
@@ -63,6 +65,7 @@ export interface FirestoreTeacherSubject {
   consigne: string;
   typePlanSuggere?: 'Plan Simple' | 'Plan Dialectique' | 'Plan Analytique';
   conseilsEnseignant?: string;
+  bareme?: GradingBareme;
   sourceEnseignant?: boolean;
   isModifiedByTeacher?: boolean;
   isDeleted?: boolean;
@@ -175,6 +178,7 @@ function sanitizeSubjectPayload(sub: FirestoreTeacherSubject) {
     new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const safeDateAjout = (sub.dateAjout || nowDate).trim().slice(0, 64) || nowDate;
   const safeDateModif = (sub.dateModif || nowStr).trim().slice(0, 64) || nowStr;
+  const safeBareme = sanitizeBareme(sub.bareme);
 
   return {
     id: safeId,
@@ -187,6 +191,7 @@ function sanitizeSubjectPayload(sub: FirestoreTeacherSubject) {
     consigne: safeConsigne,
     typePlanSuggere: safePlan,
     conseilsEnseignant: safeConseils,
+    ...(safeBareme ? { bareme: safeBareme } : {}),
     sourceEnseignant: true,
     isModifiedByTeacher: true,
     isDeleted: Boolean(sub.isDeleted),
@@ -234,6 +239,7 @@ export function subscribeToFirestoreSubjects(
             typeof data.conseilsEnseignant === 'string' && data.conseilsEnseignant.trim()
               ? data.conseilsEnseignant
               : undefined,
+          bareme: sanitizeBareme(data.bareme),
           sourceEnseignant: data.sourceEnseignant !== false,
           isModifiedByTeacher: Boolean(data.isModifiedByTeacher),
           isDeleted: Boolean(data.isDeleted),
@@ -291,6 +297,7 @@ export async function saveTeacherSubjectToFirestore(
         consigne: sanitized.consigne,
         typePlanSuggere: sanitized.typePlanSuggere,
         conseilsEnseignant: sanitized.conseilsEnseignant,
+        bareme: sanitized.bareme ?? deleteField(),
         sourceEnseignant: sanitized.sourceEnseignant,
         isModifiedByTeacher: sanitized.isModifiedByTeacher,
         isDeleted: false,
