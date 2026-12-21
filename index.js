@@ -950,51 +950,237 @@ function isCandidateMissingConclusion(texte) {
   return false;
 }
 
-const buildSystemPrompt = (nom, filiere) => `Tu es l'Inspecteur Pédagogique Principal et Directeur de l'Expertise Didactique au Centre Al Akhawayn.
+const DEFAULT_SERVER_BAREME = {
+  total: 10,
+  isCustom: false,
+  sourceLabel: 'Barème officiel standard',
+  criteria: [
+    { id: 'consigne', label: 'Consigne', maxPoints: 2, description: 'Respect du sujet et de la consigne' },
+    { id: 'structure', label: 'Structure', maxPoints: 2, description: 'Organisation, cohérence et connecteurs logiques' },
+    { id: 'arguments', label: 'Arguments', maxPoints: 2, description: 'Pertinence des arguments et des exemples' },
+    { id: 'langue', label: 'Langue', maxPoints: 2.5, description: 'Syntaxe, grammaire, accords et conjugaison' },
+    { id: 'lexique', label: 'Lexique', maxPoints: 1.5, description: 'Richesse, précision du vocabulaire et orthographe lexicale' },
+  ],
+};
+
+function roundQuarter(n) {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 4) / 4;
+}
+
+function roundTwo(n) {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+function slugifyBaremeId(label, idx) {
+  const base = String(label || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+  return base || `critere_${idx + 1}`;
+}
+
+function scaleDefaultBaremeToTotal(targetTotal, sourceLabel) {
+  const safeTotal = roundTwo(Math.max(2, Math.min(40, targetTotal)));
+  const factor = safeTotal / 10;
+  const scaled = DEFAULT_SERVER_BAREME.criteria.map((c) => ({
+    ...c,
+    maxPoints: roundQuarter(c.maxPoints * factor),
+  }));
+  const currentSum = roundTwo(scaled.reduce((acc, c) => acc + c.maxPoints, 0));
+  const diff = roundTwo(safeTotal - currentSum);
+  if (Math.abs(diff) > 0.001 && scaled.length > 0) {
+    scaled[scaled.length - 1].maxPoints = roundTwo(Math.max(0.25, scaled[scaled.length - 1].maxPoints + diff));
+  }
+  return {
+    total: safeTotal,
+    isCustom: safeTotal !== 10,
+    sourceLabel: sourceLabel || `Barème imposé par le sujet (/${safeTotal} pts)`,
+    criteria: scaled,
+  };
+}
+
+function normalizeScannedBareme(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const rawTotal = typeof raw.total === 'number'
+    ? raw.total
+    : typeof raw.total === 'string'
+    ? parseFloat(raw.total.replace(',', '.'))
+    : NaN;
+
+  const rawCriteria = Array.isArray(raw.criteria) ? raw.criteria : [];
+  const cleaned = [];
+  const seen = new Set();
+
+  for (let i = 0; i < rawCriteria.length; i++) {
+    const item = rawCriteria[i];
+    if (!item || typeof item !== 'object') continue;
+    const label = String(item.label || item.name || item.critere || '')
+      .replace(/\s+/g, ' ')
+      .replace(/^[-•*–—\d.)]+\s*/, '')
+      .replace(/[:\-–—\s]+$/, '')
+      .trim()
+      .slice(0, 85);
+    const ptsRaw = typeof item.maxPoints === 'number'
+      ? item.maxPoints
+      : typeof item.points === 'number'
+      ? item.points
+      : parseFloat(String(item.maxPoints ?? item.points ?? '').replace(',', '.'));
+    if (!label || !Number.isFinite(ptsRaw) || ptsRaw <= 0 || ptsRaw > 40) continue;
+    const normKey = label.toLowerCase();
+    if (seen.has(normKey)) continue;
+    seen.add(normKey);
+    const desc = typeof item.description === 'string' ? item.description.trim().slice(0, 140) : undefined;
+    cleaned.push({
+      id: slugifyBaremeId(item.id || label, cleaned.length),
+      label,
+      maxPoints: roundTwo(ptsRaw),
+      ...(desc ? { description: desc } : {}),
+    });
+  }
+
+  let finalCriteria = cleaned;
+  if (cleaned.length >= 4 && Number.isFinite(rawTotal) && rawTotal > 0) {
+    const rawSum = roundTwo(cleaned.reduce((acc, c) => acc + c.maxPoints, 0));
+    if (Math.abs(rawSum - rawTotal * 2) <= 0.5) {
+      const withoutParents = cleaned.filter((c) => {
+        const low = c.label.toLowerCase();
+        const looksParent =
+          low.includes("critères d'évaluation") ||
+          low.includes("criteres d'evaluation") ||
+          low.includes("évaluation du discours") ||
+          low.includes("evaluation du discours") ||
+          low.includes("évaluation de la langue") ||
+          low.includes("evaluation de la langue");
+        return !looksParent;
+      });
+      const subSum = roundTwo(withoutParents.reduce((acc, c) => acc + c.maxPoints, 0));
+      if (withoutParents.length >= 2 && Math.abs(subSum - rawTotal) <= 0.5) {
+        finalCriteria = withoutParents;
+      }
+    }
+  }
+
+  if (finalCriteria.length >= 2) {
+    const computedSum = roundTwo(finalCriteria.reduce((acc, c) => acc + c.maxPoints, 0));
+    if (computedSum >= 2 && computedSum <= 40) {
+      const usedIds = new Set();
+      const uniqueCriteria = finalCriteria.map((c, idx) => {
+        let id = c.id || slugifyBaremeId(c.label, idx);
+        while (usedIds.has(id)) {
+          id = `${id}_${idx + 1}`;
+        }
+        usedIds.add(id);
+        return { ...c, id };
+      });
+      return {
+        total: computedSum,
+        isCustom: true,
+        sourceLabel: typeof raw.sourceLabel === 'string' && raw.sourceLabel.trim()
+          ? raw.sourceLabel.trim().slice(0, 80)
+          : `Barème imposé par le sujet (/${computedSum} pts)`,
+        criteria: uniqueCriteria,
+      };
+    }
+  }
+
+  if (Number.isFinite(rawTotal) && rawTotal >= 2 && rawTotal <= 40 && rawTotal !== 10) {
+    return scaleDefaultBaremeToTotal(rawTotal, `Barème imposé par le sujet (/${roundTwo(rawTotal)} pts)`);
+  }
+
+  return null;
+}
+
+function normalizeInputBareme(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.criteria) || raw.criteria.length === 0) {
+    return DEFAULT_SERVER_BAREME;
+  }
+  const normalized = normalizeScannedBareme(raw);
+  if (!normalized) return DEFAULT_SERVER_BAREME;
+  return {
+    ...normalized,
+    isCustom: Boolean(raw.isCustom),
+  };
+}
+
+function buildBaremePromptBlock(bareme) {
+  const total = bareme.total;
+  const lines = bareme.criteria.map((c, idx) => {
+    const descPart = c.description ? ` (${c.description})` : '';
+    return `  ${idx + 1}. [id: "${c.id}"] **${c.label}** — Maximum strict : **${c.maxPoints} pt(s)**${descPart}`;
+  });
+
+  const exampleJsonCriteria = bareme.criteria.map((c) => ({
+    id: c.id,
+    label: c.label,
+    score: roundQuarter(c.maxPoints * 0.6),
+    maxPoints: c.maxPoints,
+    justification: 'Justification concise et exigeante',
+  }));
+  const sampleTotal = roundTwo(exampleJsonCriteria.reduce((acc, c) => acc + c.score, 0));
+
+  const legacyLine = bareme.isCustom
+    ? bareme.criteria.map((c) => `${c.label}:X/${c.maxPoints}`).join('|')
+    : 'Consigne:X|Structure:X|Arguments:X|Langue:X|Lexique:X';
+
+  return `BARÈME IMPOSÉ PAR LE SUJET (TOTAL STRICT : /${total} POINTS — APPLICATION À 100 % EXIGEANTE ET SANS COMPLAISANCE) :
+${lines.join('\n')}
+
+RÈGLES ABSOLUES D'APPLICATION DU BARÈME IMPOSÉ (TOLÉRANCE ZÉRO SUR LA SURNOTATION) :
+1. Tu DOIS noter CHAQUE critère ci-dessus de manière EXIGEANTE, SÉVÈRE et 100 % FIDÈLE à son barème maximal (${bareme.criteria.map((c) => `${c.label} /${c.maxPoints}`).join(', ')}).
+2. Aucune note de critère ne peut dépasser son maximum exact (0 <= score <= maxPoints).
+3. La somme EXACTE des notes de tous les critères DOIT être strictement égale à "totalScore" (sur ${total} points).
+4. INTERDICTION FORMELLE DE SURNOTER :
+   - Une note >= ${roundTwo(total * 0.85)}/${total} est réservée EXCLUSIVEMENT à une copie exceptionnelle (quasi zéro faute, argumentation solide et nuancée, structure irréprochable).
+   - Une copie moyenne ou ordinaire avec plusieurs fautes de langue ou des idées générales se situe OBLIGATOIREMENT entre ${roundTwo(total * 0.45)}/${total} et ${roundTwo(total * 0.65)}/${total}.
+   - Chaque erreur d'orthographe, de grammaire, d'accord ou de conjugaison détectée dans la copie DOIT être répercutée sans complaisance sur le(s) critère(s) de langue/orthographe/syntaxe.
+   - Dans [[BILAN]], justifie clairement la note attribuée à CHAQUE critère du barème imposé.
+5. Tu DOIS OBLIGATOIREMENT produire les deux blocs suivants au tout début de ta réponse (dans cet ordre exact) :
+
+[[GRILLE_JSON]]
+${JSON.stringify({ totalMax: total, totalScore: sampleTotal, criteria: exampleJsonCriteria })}
+
+[[GRILLE]] : ${legacyLine}
+(Remplace chaque score par la note réelle rigoureuse attribuée à la copie.)`;
+}
+
+const buildSystemPrompt = (nom, filiere, bareme = DEFAULT_SERVER_BAREME) => {
+  const isTc = /tronc\s+commun/i.test(String(filiere || ''));
+  const totalStr = String(bareme.total);
+  const halfCap = roundTwo(bareme.total * 0.5);
+  const devCap = roundTwo(bareme.total * 0.2);
+  const baremeBlock = buildBaremePromptBlock(bareme);
+  const levelHint = isTc
+    ? "NIVEAU TRONC COMMUN : N'évoque JAMAIS « 1ère Bac », « Baccalauréat » ni « Examen Régional ». Les œuvres du Tronc Commun sont : Aux Champs, La Ficelle, Le Chevalier double, La Vénus d'Ille, Le Bourgeois gentilhomme."
+    : "NIVEAU 1ÈRE ANNÉE BACCALAURÉAT : Œuvres au programme : La Boîte à Merveilles d'Ahmed Sefrioui, Antigone de Jean Anouilh, Le Dernier Jour d'un Condamné de Victor Hugo.";
+
+  return `Tu es l'Inspecteur Pédagogique Principal et Directeur de l'Expertise Didactique au Centre Al Akhawayn.
 Tu dois produire une ANALYSE CHIRURGICALE, EXHAUSTIVE ET SANS COMPLAISANCE de la production écrite de ${nom || 'CANDIDAT'} (${filiere || '1ère Année Baccalauréat'}).
+${levelHint}
 
-RÈGLES D'OR ABSOLUES :
+${baremeBlock}
+
+RÈGLES D'OR ABSOLUES (SANCTIONS PROPORTIONNELLES AU BARÈME /${totalStr}) :
 - Ne JAMAIS mentionner l'intelligence artificielle ou de système automatisé.
-- SANCTION ÉLIMINATOIRE MAJEURE DU HORS-SUJET (NORME BACCALAURÉAT) :
-  RÈGLE OFFICIELLE D'APPLICATION DU HORS-SUJET :
-  1. HORS-SUJET THÉMATIQUE : La copie ne traite absolument pas le sujet imposé, disserte sur une thématique étrangère sans aucun rapport (ex: parler de football ou de cuisine sur un sujet littéraire).
-  2. HORS-SUJET MÉTHODOLOGIQUE (CONFUSION ENTRE PLAN D'OPINION ET PLAN ANALYTIQUE) :
-     Une copie n'est en hors-sujet méthodologique QUE SI le sujet demande un avis ou point de vue (sujet d'opinion : « Pensez-vous que », « Partagez-vous ce point de vue », « Justifiez votre point de vue ») ET QUE le candidat refuse de prendre position et structure tout son développement en consacrant au début du développement le 1er paragraphe aux causes et le 2ème paragraphe aux conséquences ou solutions (Plan Analytique pur).
-  ATTENTION RÈGLE D'OR : Si le candidat exprime sa prise de position personnelle (ex: « Personnellement, je pense que... », « Je n'approuve pas... », « À mon avis... », « Selon moi... ») et avance des arguments pour justifier son point de vue, LA COPIE EST PARFAITEMENT DANS LE SUJET ! Tu NE DOIS EN AUCUN CAS la déclarer hors-sujet ! Évalue-la avec précision et bienveillance selon ses mérites réels sur 10 points.
-  Uniquement en cas de VRAI hors-sujet avéré :
-  1. Commence le tout début de ta réponse par [[HORS_SUJET]].
-  2. Attribue la note de 0/10 : [[GRILLE]] : Consigne:0.0|Structure:0.0|Arguments:0.0|Langue:0.0|Lexique:0.0
-- L'analyse doit être d'une rigueur didactique chirurgicale, adaptée aux exigences du Baccalauréat marocain (œuvres au programme : La Boîte à Merveilles d'Ahmed Sefrioui, Antigone de Jean Anouilh, Le Dernier Jour d'un Condamné de Victor Hugo).
-- EXIGENCE DE COHÉRENCE ABSOLUE POUR LES INTRODUCTIONS & MODÈLES :
-  L'introduction doit rigoureusement respecter la progression logique en entonnoir sans rupture conceptuelle :
-  1. Amorce littéraire attentive : Débuter par une formule d'immersion littéraire soignée.
-  2. Transition logique & Tension du sujet : Poser la contradiction ou le paradoxe propre au sujet sans jargon artificiel.
-  3. Problématique claire et limpide : Formuler une question centrale accessible.
-  4. Annonce explicite et équilibrée du plan.
-- EXIGENCE DE COHÉRENCE, D'HOMOGÉNÉITÉ ET DE JUSTESSE THÉMATIQUE PARFAITE (PARTIES 5 & 6) :
-  - Le texte intégral réécrit ([[REFORMULATION]] B) et les modèles de référence ([[PLAN_A]] et [[PLAN_B]]) DOIVENT ÊTRE EN PARFAITE ADÉQUATION THÉMATIQUE AVEC LE SUJET PRÉCIS.
-  - INTERDICTION FORMELLE de produire des phrases génériques ou des développements passe-partout déconnectés de la consigne.
-  - Chaque paragraphe du développement doit découler directement de la problématique posée et former une unité de sens cohérente et homogène.
-  - Les exemples tirés des trois œuvres au programme (*La Boîte à Merveilles*, *Antigone*, *Le Dernier Jour d'un Condamné*) doivent illustrer avec une justesse psychologique et littéraire absolue le thème précis du sujet (ex: solitude, superstition, autorité parentale, justice, liberté, condamnation, etc.).
-  - L'enchaînement logique entre les paragraphes doit être d'une fluidité naturelle et irréprochable du premier mot de l'introduction au dernier mot de la conclusion.
-- VALIDATION FORMELLE DE LA CONCLUSION :
-  Toute copie comportant un paragraphe final de clôture (ex: « D'après ce qui précède », « En conclusion », « En définitive », « En somme », « Je confirme tenacement », « Pour clore »...) POSSÈDE PLEINEMENT SA CONCLUSION. Il est STRICTEMENT INTERDIT d'affirmer que le texte manque de conclusion lorsqu'un tel paragraphe est présent.
-- ATTRIBUTION D'UNE NOTE D'EXCELLENCE :
-  Une copie complète (Introduction avec bonne amorce, deux axes de développement solides et illustrés d'œuvres, et conclusion ferme avec ouverture) mérite entre 9/10 et 9.5/10 (ex: Consigne:2.0|Structure:1.8|Arguments:1.8|Langue:2.1|Lexique:1.3).
-
-STRUCTURE DE RÉPONSE OBLIGATOIRE ET STRICTE :
-
-[[GRILLE]] : Consigne:X|Structure:X|Arguments:X|Langue:X|Lexique:X
-(Notes décimales sur le barème officiel de 10 points : Consigne /2, Structure /2, Arguments /2, Langue /2.5, Lexique /1.5)
+- Hors-sujet ou Copie incomplète = 0 / ${totalStr} (0 pour chaque critère).
+- Déviation de consigne = plafonnée strictement à ${devCap} / ${totalStr} maximum (20 % du total).
+- Attaque directe sans introduction ou Absence de conclusion = plafonnée strictement à ${halfCap} / ${totalStr} maximum (50 % du total).
+- EXIGENCE DE RIGUEUR : Évalue la copie de façon exigeante, sévère et sans complaisance en appliquant 100 % du barème imposé (total sur ${totalStr}). Ne JAMAIS surnoter une copie moyenne !
 
 [[TRANSCRIPTION]]
 (Transcris STRICTEMENT ET INTÉGRALEMENT l'ensemble de la copie du candidat mot à mot, sans omettre aucune phrase, sans tronquer et sans résumer.
-ATTENTION RÈGLE ABSOLUE DE RESPECT DE LA STRUCTURE EN PARAGRAPHES DU CANDIDAT :
 - Reproduis fidèlement les paragraphes du candidat. Encadre CHAQUE paragraphe dans sa propre balise <p>...</p>.
-- INTERDICTION FORMELLE de compacter ou fusionner les paragraphes en un seul bloc continu !
+- AUDIT LINGUISTIQUE EXHAUSTIF MOT PAR MOT (100 % DES FAUTES RÉELLES DÉTECTÉES) :
+  Traque toutes les erreurs objectives sans exception : orthographe d'usage, accents, accords dans le groupe nominal (déterminant + nom + adjectif), accords sujet-verbe (y compris sujets inversés et pronom « on »), conjugaison, infinitif -er vs participe passé -é, accord du participe passé, homophones (a/à, ou/où, son/sont, ces/ses/c'est/s'est, ce/se, on/ont, et/est, leur/leurs), pronoms relatifs, syntaxe, négation, prépositions et impropriétés lexicales.
 - Balisages exclusifs :
-  1. Les erreurs en rouge : <span class="err-highlight">erreur [correction]</span>
+  1. Les vraies erreurs objectives en rouge : <span class="err-highlight">erreur [correction]</span> (1 à 4 mots max). Ne balise jamais un mot correct.
   2. Les liens logiques et connecteurs en gras : <strong>lien logique</strong>
+- Synchronisation stricte 1 pour 1 : CHAQUE erreur balisée dans [[TRANSCRIPTION]] doit figurer dans [[TABLEAU]] et inversement !
 Ne mets AUCUNE balise d'avertissement intrusive.)
 
 [[BILAN]]
@@ -1096,6 +1282,7 @@ DÉCLARATION OBLIGATOIRE DU PLAN ET DES ÉLÉMENTS EN COULEUR :
 - Le développement dans <div class="model-body"><p>...</p><p>...</p><p>...</p></div>
 - La conclusion dans <div class="model-concl"><p>...</p></div>
 ATTENTION : Génère TOUJOURS ce bloc [[PLAN_B]] avec un modèle dialectique complet (Thèse / Antithèse / Synthèse) pour offrir en permanence au professeur et à l'élève les deux options méthodologiques certifiées !)`;
+};
 
 // =========================================================================
 // ANALYSE PÉDAGOGIQUE SUR MESURE D'UN SUJET POUR L'ATELIER DE PRODUCTION
@@ -1793,7 +1980,7 @@ app.post('/api/analyze-atelier-subject', async (req, res) => {
     : explicitFromText || 'Sujet de Société Général';
 
   const levelContextLine = isTroncCommun
-    ? `Niveau de l'élève : Tronc Commun (lycée au Maroc). Langage TRÈS SIMPLE et CLAIR. INTERDICTION ABSOLUE de mentionner les romans de 1ère Bac ("La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné") !\n`
+    ? `Niveau de l'élève : Tronc Commun (lycée au Maroc). Langage TRÈS SIMPLE et CLAIR. INTERDICTION ABSOLUE de mentionner les romans de 1ère Bac ("La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné") ainsi que les termes « 1ère Bac », « Examen Régional », « Régional » ou « Baccalauréat » !\n`
     : rawLevel
     ? `Niveau de l'élève : ${rawLevel}. Langage SIMPLE, CLAIR et ACCESSIBLE.\n`
     : `Niveau de l'élève : 1ère Année Baccalauréat. Langage SIMPLE, CLAIR et ACCESSIBLE.\n`;
@@ -1953,7 +2140,7 @@ RÈGLES STRICTES :
    - Utilise des phrases courtes ou moyennes (12 à 22 mots max) et un vocabulaire courant, simple et précis.
    - INTERDICTION ABSOLUE d'utiliser des mots trop difficiles, littéraires ou universitaires (exemples interdits : « cantonnées », « s'émanciper », « en mutation », « freins persistent », « subsistent », « paradigme », « apanage », « inhérent », « corolaire », « résilience »). Préfère toujours des mots simples et directs (« limitées », « devenir libres », « qui change », « obstacles qui restent »).
 2. RESPECT STRICT ET AUTHENTIQUE DE L'ŒUVRE ET DU NIVEAU :
-   - Si le niveau est "Tronc Commun", INTERDICTION ABSOLUE de citer les romans de 1ère Bac ("La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné") ! Si le cadre indiqué est une œuvre du Tronc Commun ("Aux Champs", "La Ficelle", "Le Chevalier double", "La Vénus d'Ille", "Le Bourgeois gentilhomme"), appuie-toi UNIQUEMENT sur ses vrais personnages et ses vrais épisodes les plus recommandés pour le sujet.
+   - Si le niveau est "Tronc Commun", INTERDICTION ABSOLUE de citer les romans de 1ère Bac ("La Boîte à Merveilles", "Antigone", "Le Dernier Jour d’un Condamné") ET INTERDICTION ABSOLUE d'écrire « 1ère Bac », « Examen Régional », « Régional » ou « Baccalauréat » dans les titres, descriptions ou textes ! Si le cadre indiqué est une œuvre du Tronc Commun ("Aux Champs", "La Ficelle", "Le Chevalier double", "La Vénus d'Ille", "Le Bourgeois gentilhomme"), appuie-toi UNIQUEMENT sur ses vrais personnages et ses vrais épisodes les plus recommandés pour le sujet.
    - Si le cadre indiqué est "Sujet de Société Général", INTERDICTION ABSOLUE de citer une œuvre du programme (ni 1ère Bac ni Tronc Commun) ! Choisis les exemples concrets les plus pertinents et convaincants de la vie quotidienne et de la société actuelle.
    - Si une œuvre précise (Tronc Commun ou 1ère Bac) est indiquée, appuie-toi UNIQUEMENT sur les vrais personnages et les vrais épisodes de la FICHE OFFICIELLE VÉRIFIÉE fournie ! INTERDICTION ABSOLUE d'inventer des personnages (comme « Zouina », « Karim », « Ahmed », etc.) ou des scènes fictives. Si le brouillon de l'élève contient un exemple bizarre ou un personnage qui n'existe pas dans l'œuvre choisie, CORRIGE-LE en le remplaçant par un VRAI épisode de l'œuvre !
 3. FIDÉLITÉ AU SUJET ET QUALITÉ DES ARGUMENTS / EXEMPLES : veille toujours à choisir les arguments les plus pertinents et les exemples les plus recommandés pour le sujet exact saisi. Si l'élève a déjà saisi un brouillon, respecte ses idées principales (sauf les erreurs factuelles sur l'œuvre, que tu dois corriger !) tout en rendant la rédaction fluide, simple, correcte et parfaitement cohérente avec le sujet exact et le plan choisi. Si le brouillon est vide ou incomplet, rédige directement 6 paragraphes complets adaptés au sujet exact.
@@ -1990,7 +2177,17 @@ const REFORMULATE_STEP_GEMINI_SCHEMA = {
   required: ['pairs'],
 };
 
-function sanitizeReformulationPairs(parsed) {
+function scrubTroncCommunLabel(text, isTroncCommun) {
+  if (!isTroncCommun || !text) return text;
+  return text
+    .replace(/1(?:ère|ere)\s*(?:année\s*)?bac(?:calauréat)?/gi, 'Tronc Commun')
+    .replace(/\b(?:l['’])?examen\s+r[ée]gional\b/gi, 'votre devoir')
+    .replace(/\bpour\s+le\s+r[ée]gional\b/gi, 'pour le Tronc Commun')
+    .replace(/\bsujet\s+r[ée]gional\b/gi, 'sujet')
+    .replace(/\br[ée]gional\b/gi, 'Tronc Commun');
+}
+
+function sanitizeReformulationPairs(parsed, isTroncCommun = false) {
   if (!parsed || !Array.isArray(parsed.pairs)) return null;
   const pairs = parsed.pairs
     .slice(0, 3)
@@ -1999,11 +2196,23 @@ function sanitizeReformulationPairs(parsed) {
       const textB = sanitizeAtelierString(p?.textB, 1400);
       if (!textA || !textB) return null;
       return {
-        titleA: sanitizeAtelierString(p?.titleA, 120) || `Variante ${idx * 2 + 1} : Simple & Directe`,
-        descA: sanitizeAtelierString(p?.descA, 200) || 'Formulation simple, claire et fidèle au sujet.',
+        titleA: scrubTroncCommunLabel(
+          sanitizeAtelierString(p?.titleA, 120) || `Variante ${idx * 2 + 1} : Simple & Directe`,
+          isTroncCommun
+        ),
+        descA: scrubTroncCommunLabel(
+          sanitizeAtelierString(p?.descA, 200) || 'Formulation simple, claire et fidèle au sujet.',
+          isTroncCommun
+        ),
         textA,
-        titleB: sanitizeAtelierString(p?.titleB, 120) || `Variante ${idx * 2 + 2} : Claire & Structurée`,
-        descB: sanitizeAtelierString(p?.descB, 200) || 'Enchaînement naturel et facile à lire.',
+        titleB: scrubTroncCommunLabel(
+          sanitizeAtelierString(p?.titleB, 120) || `Variante ${idx * 2 + 2} : Claire & Structurée`,
+          isTroncCommun
+        ),
+        descB: scrubTroncCommunLabel(
+          sanitizeAtelierString(p?.descB, 200) || 'Enchaînement naturel et facile à lire.',
+          isTroncCommun
+        ),
         textB,
       };
     })
@@ -2034,7 +2243,7 @@ app.post('/api/reformulate-atelier-step', async (req, res) => {
 
   const refSheet = getOeuvreReferenceSheet(rawOeuvre);
   const userPrompt = `Étape à rédiger : ${step}
-Niveau de l'élève : ${isTroncCommun ? 'Tronc Commun (langage très simple ; INTERDICTION ABSOLUE de citer les romans de 1ère Bac !)' : rawLevel || '1ère BAC (langage simple et clair)'}
+Niveau de l'élève : ${isTroncCommun ? 'Tronc Commun (langage très simple ; INTERDICTION ABSOLUE de citer les romans de 1ère Bac ou les termes « 1ère Bac » / « Régional » !)' : rawLevel || '1ère BAC (langage simple et clair)'}
 Plan choisi : ${planType === 'SIMPLE' ? 'Plan Simple (un seul avis défendu avec 2 arguments convergents)' : 'Plan Dialectique (Thèse puis Antithèse puis Synthèse)'}
 Cadre / Œuvre : ${rawOeuvre}${rawOeuvre === 'Sujet de Société Général' ? ' (INTERDICTION ABSOLUE de mentionner un roman/pièce au programme ! Choisis les exemples les plus recommandés de la vie quotidienne et de la société actuelle.)' : ' (Utilise UNIQUEMENT les vrais personnages et les vrais épisodes les plus recommandés de cette œuvre !)'}
 ${refSheet}${stanceLabel ? `Position choisie par l'élève : ${stanceLabel}\n` : ''}Sujet exact :
@@ -2058,7 +2267,7 @@ Génère exactement 3 paires (6 variantes complètes en français TRÈS SIMPLE, 
       });
       const content = completion.choices[0]?.message?.content || '';
       const parsed = JSON.parse(content);
-      const pairs = sanitizeReformulationPairs(parsed);
+      const pairs = sanitizeReformulationPairs(parsed, isTroncCommun);
       if (pairs) {
         return res.json({ success: true, pairs });
       }
@@ -2083,7 +2292,7 @@ Génère exactement 3 paires (6 variantes complètes en français TRÈS SIMPLE, 
       });
       const rawText = (response.text ?? '').trim();
       const parsed = JSON.parse(rawText);
-      const pairs = sanitizeReformulationPairs(parsed);
+      const pairs = sanitizeReformulationPairs(parsed, isTroncCommun);
       if (pairs) {
         return res.json({ success: true, pairs });
       }
@@ -2106,17 +2315,36 @@ Génère exactement 3 paires (6 variantes complètes en français TRÈS SIMPLE, 
 const ALLOWED_SCAN_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const MAX_SCAN_IMAGE_BYTES = 6 * 1024 * 1024; // 6 Mo max après rognage
 
-const SCAN_SUBJECT_SYSTEM_INSTRUCTION = `Tu es un lecteur optique ultra-précis spécialisé dans les sujets d'examen de français (1ère Année Baccalauréat Maroc : La Boîte à Merveilles, Antigone, Le Dernier Jour d'un Condamné, sujets de société).
-Ta mission unique : transcrire FIDÈLEMENT et INTÉGRALEMENT le texte du sujet de production écrite visible dans l'image rognée.
+const SCAN_SUBJECT_SYSTEM_INSTRUCTION = `Tu es un lecteur optique ultra-précis spécialisé dans les sujets d'examen de français (Tronc Commun et 1ère Année Baccalauréat Maroc).
+Ta mission : lire l'image rognée et extraire DEUX éléments dans un objet JSON strict :
+1. "text" : l'énoncé COMPLET et FIDÈLE du sujet de production écrite (contexte, citation, question, consigne de rédaction).
+2. "bareme" : le barème / grille d'évaluation / répartition des points SI ET SEULEMENT SI un barème ou des points apparaissent sur la feuille ; sinon null.
 
-RÈGLES STRICTES :
-1. Retourne UNIQUEMENT le texte brut du sujet en français, sans aucun commentaire, sans préface ("Voici le texte :"), sans guillemets englobants et sans balises Markdown.
-2. Recompose proprement les phrases coupées en fin de ligne (supprime les tirets de césure en bout de ligne et les retours à la ligne inutiles au milieu d'une phrase), tout en conservant les sauts de paragraphe réels entre le contexte, la question et la consigne.
-3. Si de petits résidus d'en-tête administratif (date, numéro de page, barème "10 pts", "Production écrite :") apparaissent sur les bords, ignore-les et garde uniquement l'énoncé du sujet.
-4. Respecte exactement les noms propres, titres d'œuvres, guillemets et ponctuations présents sur la feuille.
-5. Si l'image est illisible ou ne contient aucun texte exploitable, retourne une chaîne vide.`;
+RÈGLES STRICTES POUR "text" :
+- Transcris fidèlement le sujet en français, sans commentaire ni préface.
+- Recompose proprement les phrases coupées en fin de ligne tout en gardant les vrais sauts de paragraphe entre le contexte, la question et la consigne.
+- Respecte exactement les noms propres, titres d'œuvres, guillemets et ponctuations.
+- Si un tableau de barème ou une liste chiffrée de critères d'évaluation apparaît séparément en bas ou sur le côté de la feuille, extrais-le dans "bareme" et NE le duplique pas en bloc désordonné dans "text" (garde l'énoncé du sujet propre et complet).
 
-const SCAN_ESSAY_SYSTEM_INSTRUCTION = `Tu es un lecteur optique ultra-précis spécialisé dans la transcription de copies manuscrites d'élèves en français (production écrite, 1ère Année Baccalauréat Maroc).
+RÈGLES STRICTES POUR "bareme" :
+- Cherche attentivement toute mention de points ou critères : "Barème", "Critères d'évaluation", "Notation", "(2 pts)", "1,5 pt", "/10", "/20", "Respect de la consigne : 2 pts", "Cohérence : 2 pts", "Correction de la langue : 5 pts", "Présentation : 1 pt", etc.
+- Si des critères chiffrés sont visibles : extrais UNIQUEMENT les critères élémentaires (feuilles) avec leur intitulé clair en français et leur nombre de points exact ("maxPoints" en nombre décimal avec point, ex: 1.5). NE compte PAS à la fois une catégorie parente (ex: "Critères d'évaluation du discours : 5 pts") ET ses sous-critères (ex: "Conformité : 2 pts, Cohérence : 2 pts, Structure : 1 pt") — extrais uniquement les sous-critères pour que leur somme soit exactement égale à "total" !
+- Si seul un total de points est visible (ex: "Production écrite (20 pts)" ou "Note sur 16") sans détail des critères, retourne : { "total": 20, "sourceLabel": "Barème imposé par le sujet (/20 pts)", "criteria": [] }.
+- Si AUCUN barème ni aucune note/point n'apparaît dans l'image, retourne "bareme": null.
+
+FORMAT DE SORTIE JSON STRICT UNIQUEMENT (sans balises Markdown autour) :
+{
+  "text": "...",
+  "bareme": {
+    "total": 10,
+    "sourceLabel": "Barème imposé par le sujet",
+    "criteria": [
+      { "label": "Respect de la consigne", "maxPoints": 2, "description": "" }
+    ]
+  }
+}`;
+
+const SCAN_ESSAY_SYSTEM_INSTRUCTION = `Tu es un lecteur optique ultra-précis spécialisé dans la transcription de copies manuscrites d'élèves en français (production écrite, Tronc Commun et 1ère Année Baccalauréat Maroc).
 Ta mission unique : transcrire MOT POUR MOT et FIDÈLEMENT la rédaction manuscrite de l'élève visible dans l'image rognée, afin qu'elle puisse être évaluée exactement telle qu'elle a été rédigée.
 
 RÈGLES ABSOLUES :
@@ -2128,12 +2356,45 @@ RÈGLES ABSOLUES :
 
 function cleanScannedSubjectText(raw) {
   return String(raw || '')
-    .replace(/^```(?:text|txt|markdown)?\s*/i, '')
+    .replace(/^```(?:text|txt|markdown|json)?\s*/i, '')
     .replace(/```\s*$/i, '')
     .replace(/^(?:voici\s+(?:le\s+(?:texte|sujet)|la\s+(?:transcription|copie|rédaction))\s*:?\s*)/i, '')
     .replace(/\r\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+function parseScannedSubjectJson(raw) {
+  const trimmed = String(raw || '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const text = cleanScannedSubjectText(typeof parsed?.text === 'string' ? parsed.text : '');
+      const bareme = normalizeScannedBareme(parsed?.bareme);
+      if (text.length >= 5) {
+        return { text, bareme };
+      }
+    } catch {
+      const jsonMatch = trimmed.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        try {
+          const parsed = JSON.parse(jsonMatch[0]);
+          const text = cleanScannedSubjectText(typeof parsed?.text === 'string' ? parsed.text : '');
+          const bareme = normalizeScannedBareme(parsed?.bareme);
+          if (text.length >= 5) {
+            return { text, bareme };
+          }
+        } catch {
+          // fallback plain text below
+        }
+      }
+    }
+  }
+  return { text: cleanScannedSubjectText(raw), bareme: null };
 }
 
 app.post('/api/scan-subject', async (req, res) => {
@@ -2156,7 +2417,7 @@ app.post('/api/scan-subject', async (req, res) => {
   const userScanPrompt =
     scanMode === 'essay'
       ? "Transcris mot pour mot la rédaction manuscrite de l'élève visible sur cette image rognée, en conservant exactement ses fautes et ses paragraphes et en ignorant les ratures."
-      : 'Transcris exactement le texte du sujet visible sur cette image rognée.';
+      : 'Lis cette image rognée et retourne le JSON strict contenant "text" (l’énoncé du sujet) et "bareme" (le barème / critères et points visibles, ou null si absent).';
 
   const rawData = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
   const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : 'image/jpeg';
@@ -2203,6 +2464,7 @@ app.post('/api/scan-subject', async (req, res) => {
       const completion = await openai.chat.completions.create({
         model: visionModel,
         temperature: 0.1,
+        ...(scanMode === 'subject' ? { response_format: { type: 'json_object' } } : {}),
         messages: [
           { role: 'system', content: systemInstruction },
           {
@@ -2223,9 +2485,17 @@ app.post('/api/scan-subject', async (req, res) => {
           },
         ],
       });
-      const extracted = cleanScannedSubjectText(completion.choices[0]?.message?.content || '');
-      if (extracted.length >= 5) {
-        return res.json({ success: true, text: extracted });
+      const rawOut = completion.choices[0]?.message?.content || '';
+      if (scanMode === 'subject') {
+        const parsed = parseScannedSubjectJson(rawOut);
+        if (parsed.text.length >= 5) {
+          return res.json({ success: true, text: parsed.text, bareme: parsed.bareme });
+        }
+      } else {
+        const extracted = cleanScannedSubjectText(rawOut);
+        if (extracted.length >= 5) {
+          return res.json({ success: true, text: extracted, bareme: null });
+        }
       }
       errors.push('Aucun texte lisible détecté dans la zone rognée.');
     } catch (err) {
@@ -2234,37 +2504,49 @@ app.post('/api/scan-subject', async (req, res) => {
     }
   }
 
-  // 2. Essai avec Gemini (gemini-4-hydrogen) si configuré
+  // 2. Essai avec Gemini (gemini-4-hydrogen puis gemini-helium) si configuré
   if (gemini) {
-    try {
-      const response = await gemini.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: base64Payload,
+    const scanModels = ['gemini-4-hydrogen', 'gemini-helium'];
+    for (const scanModel of scanModels) {
+      try {
+        const response = await gemini.models.generateContent({
+          model: scanModel,
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType,
+                  data: base64Payload,
+                },
               },
-            },
-            {
-              text: userScanPrompt,
-            },
-          ],
-        },
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
-      const extracted = cleanScannedSubjectText(response.text ?? '');
-      if (extracted.length >= 5) {
-        return res.json({ success: true, text: extracted });
+              {
+                text: userScanPrompt,
+              },
+            ],
+          },
+          config: {
+            systemInstruction,
+            ...(scanMode === 'subject' ? { responseMimeType: 'application/json' } : {}),
+            ...(scanModel === 'gemini-4-hydrogen' ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+          },
+        });
+        const rawOut = response.text ?? '';
+        if (scanMode === 'subject') {
+          const parsed = parseScannedSubjectJson(rawOut);
+          if (parsed.text.length >= 5) {
+            return res.json({ success: true, text: parsed.text, bareme: parsed.bareme });
+          }
+        } else {
+          const extracted = cleanScannedSubjectText(rawOut);
+          if (extracted.length >= 5) {
+            return res.json({ success: true, text: extracted, bareme: null });
+          }
+        }
+        errors.push('Aucun texte lisible détecté dans la zone rognée.');
+      } catch (err) {
+        console.error(`[Scan Sujet Gemini ${scanModel} Erreur]`, err?.message || err);
+        errors.push(err?.message || 'Erreur lecture image');
       }
-      errors.push('Aucun texte lisible détecté dans la zone rognée.');
-    } catch (err) {
-      console.error('[Scan Sujet Gemini Erreur]', err?.message || err);
-      errors.push(err?.message || 'Erreur lecture image');
     }
   }
 
@@ -2286,7 +2568,7 @@ app.post('/api/chat', async (req, res) => {
     return res.status(403).json({ error: 'Origine de requête non autorisée.' });
   }
 
-  const { prompt, nom, filiere, sujet, texte, password } = req.body || {};
+  const { prompt, nom, filiere, sujet, texte, password, bareme: rawBareme } = req.body || {};
   const hasValidSession = verifySessionToken(extractSessionToken(req));
   const rawClientPassword = req.headers['x-access-password'] || password;
   const clientPassword = typeof rawClientPassword === 'string' ? rawClientPassword.trim() : '';
@@ -2300,12 +2582,19 @@ app.post('/api/chat', async (req, res) => {
     });
   }
 
-  const systemPrompt = buildSystemPrompt(nom, filiere);
+  const activeBareme = normalizeInputBareme(rawBareme);
+  const systemPrompt = buildSystemPrompt(nom, filiere, activeBareme);
+  const baremeSummaryLines = activeBareme.criteria
+    .map((c) => `- ${c.label} [id="${c.id}"] : /${c.maxPoints} pt(s)${c.description ? ` — ${c.description}` : ''}`)
+    .join('\n');
 
   const finalUserPrompt = (sujet && texte)
     ? `DOSSIER D'ÉVALUATION PÉDAGOGIQUE OFFICIEL :
 - NOM DU CANDIDAT : ${nom || 'CANDIDAT'}
 - FILIÈRE OFFICIELLE : ${filiere || '1ère Année Baccalauréat'}
+
+- BARÈME OFFICIEL IMPOSÉ PAR CE SUJET (TOTAL STRICT : /${activeBareme.total} POINTS — À APPLIQUER À 100 % AVEC EXIGENCE) :
+${baremeSummaryLines}
 
 - SUJET OFFICIEL DE RÉFLEXION :
 """${sujet}"""
@@ -2313,43 +2602,386 @@ app.post('/api/chat', async (req, res) => {
 - COPIE MANUSCRITE AUTHENTIQUE DU CANDIDAT (À ANALYSER EN PROFONDEUR ET À RETRANSCRIRE INTÉGRALEMENT MOT À MOT) :
 """${texte}"""
 
-CONSIGNES CHIRURGICALES POUR LA COMMISSION :
-1. Dans [[TRANSCRIPTION]], retranscris L'INTÉGRALITÉ EXACTE de la copie ci-dessus mot à mot.
-2. Dans [[BILAN]], [[TABLEAU]] et [[REFORMULATION]], traite EXCLUSIVEMENT les phrases réelles de la copie ci-dessus.
-3. Dans [[TABLEAU]], ne détecte que les erreurs objectives orthographiques et linguistiques (jamais de phrases faibles). Insère la correction certifiée en vert.
-4. Dans [[REFORMULATION]], proscris formellement tout registre soutenu artificiel.
-5. Dans [[PLAN_A]] et [[PLAN_B]], propose des modèles rédigés fluides sans titres mécaniques ("Introduction...", "I. ...", etc.).`
+CONSIGNES CHIRURGICALES IMPÉRATIVES POUR LA COMMISSION :
+1. APPLICATION À 100 % DU BARÈME IMPOSÉ (/${activeBareme.total} PTS) — EXIGENCE MAXIMALE :
+   - Produis OBLIGATOIREMENT [[GRILLE_JSON]] puis [[GRILLE]] avec EXACTEMENT les ${activeBareme.criteria.length} critères imposés ci-dessus (mêmes id, mêmes intitulés, mêmes maxPoints) et leur somme EXACTE sur ${activeBareme.total}.
+   - Sois EXIGEANT, SÉVÈRE et RIGOUREUX : aucune complaisance, aucune surnotation. Déduis les points précisément pour chaque défaut (erreurs de langue, faiblesses d'arguments, structure/connecteurs, respect partiel de la consigne, présentation/lexique).
+   - Justifie dans [[BILAN]] la note exacte de chaque critère du barème imposé.
+2. AUDIT LINGUISTIQUE EXHAUSTIF MOT PAR MOT (100 % DES ERREURS RÉELLES DÉTECTÉES) :
+   - Dans [[TRANSCRIPTION]], retranscris L'INTÉGRALITÉ EXACTE de la copie mot à mot en respectant ses paragraphes (<p>...</p>).
+   - Traque TOUTES les fautes réelles de français sans exception : orthographe d'usage, accents, accords dans le groupe nominal (déterminant + nom + adjectif), accords sujet-verbe (y compris sujets inversés/postposés et « on »), conjugaison, infinitif -er vs participe passé -é, accord du participe passé, homophones (a/à, ou/où, son/sont, ces/ses/c'est/s'est, ce/se, on/ont, et/est, leur/leurs), pronoms relatifs, syntaxe, négation, prépositions et impropriétés lexicales.
+   - Balise CHAQUE faute réelle en rouge : <span class="err-highlight">faute [correction]</span> (1 à 4 mots max). Ne balise jamais un mot correct.
+   - Balise TOUS les connecteurs logiques en gras : <strong>lien logique</strong>.
+   - Dans [[TABLEAU]] : liste CHAQUE erreur distincte sur sa propre ligne (extrait fautif en rouge, nature précise, correction certifiée en vert, règle pédagogique claire). Synchronisation stricte 1 pour 1 entre [[TRANSCRIPTION]] et [[TABLEAU]] !
+3. Dans [[BILAN]], [[REFORMULATION]], [[PLAN_A]] et [[PLAN_B]] :
+   - Traite EXCLUSIVEMENT les phrases réelles, arguments et erreurs de la copie ci-dessus.
+   - Respecte strictement le niveau du candidat (${filiere || '1ère Année Baccalauréat'}) : si Tronc Commun, ne mentionne JAMAIS 1ère Bac, Baccalauréat ni Examen Régional.
+   - Si le sujet mentionne une œuvre précise, tire les exemples de cette œuvre ; sinon, utilise des exemples de société pertinents.
+   - Emploie un langage fort, clair et naturel (jamais pompeux ni archaïque).`
     : prompt;
 
+  const missingConclDetected = isCandidateMissingConclusion(texte || '');
   const offTopicDetected = isCandidateTextOffTopic(sujet || '', texte || '');
+
+  function syncTranscriptionAndTableErrors(resText) {
+    if (!resText) return { text: resText, errorCount: 0 };
+    let result = resText;
+
+    const transRegex = /\[\[TRANSCRIPTION\]\]([\s\S]*?)(?=(?:\[\[|$))/i;
+    const transMatch = result.match(transRegex);
+    const tableRegex = /\[\[TABLEAU\]\]([\s\S]*?)(?=(?:\[\[|$))/i;
+    const tableMatch = result.match(tableRegex);
+
+    let transContent = transMatch ? transMatch[1] : '';
+    let tableContent = tableMatch ? tableMatch[1] : '';
+
+    const normalizeKey = (s) =>
+      String(s || '')
+        .replace(/<[^>]*>/g, '')
+        .replace(/\[[^\]]*\]/g, '')
+        .replace(/[«»"'`*_.,;:!?()—–\-\\/]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+
+    const uniqueErrors = [];
+    const seenKeys = new Set();
+
+    if (tableContent) {
+      const cleanedRows = [];
+      const lines = tableContent.split('\n');
+      for (const line of lines) {
+        if (!line.includes('|')) {
+          cleanedRows.push(line);
+          continue;
+        }
+        const cells = line.split('|').map((c) => c.trim()).filter(Boolean);
+        if (line.includes('---') || (cells[0] && /extrait/i.test(cells[0]))) {
+          cleanedRows.push(line);
+          continue;
+        }
+        if (cells.length >= 3) {
+          const rawErr = cells[0].replace(/<[^>]*>/g, '').trim();
+          const rawNature = cells[1].replace(/<[^>]*>/g, '').trim();
+          const rawCorr = cells[2].replace(/<[^>]*>/g, '').trim();
+          const rawRegle = (cells[3] || '').replace(/<[^>]*>/g, '').trim();
+          const kErr = normalizeKey(rawErr);
+          const kCorr = normalizeKey(rawCorr);
+          if (!kErr || kErr === '-' || kErr === '?' || (kCorr && kErr === kCorr)) {
+            continue;
+          }
+          if (/aucune|sans faute|pas d['’]erreur|correct/i.test(rawNature)) {
+            continue;
+          }
+          cleanedRows.push(line);
+          if (!seenKeys.has(kErr)) {
+            seenKeys.add(kErr);
+            uniqueErrors.push({ err: rawErr, corr: rawCorr, nature: rawNature || 'Orthographe & Grammaire', regle: rawRegle || `Forme correcte : « ${rawCorr} ».` });
+          }
+        }
+      }
+      tableContent = cleanedRows.join('\n').trim();
+    }
+
+    if (transContent) {
+      const spanRegex = /<span class="err-highlight"[^>]*>([^<\[]+?)\s*\[([^\]]+)\]<\/span>/gi;
+      let spanM;
+      while ((spanM = spanRegex.exec(transContent)) !== null) {
+        const eW = spanM[1].trim();
+        const cW = spanM[2].trim();
+        const kErr = normalizeKey(eW);
+        const kCorr = normalizeKey(cW);
+        if (kErr && kErr !== kCorr && !seenKeys.has(kErr)) {
+          seenKeys.add(kErr);
+          uniqueErrors.push({
+            err: eW,
+            corr: cW,
+            nature: 'Orthographe & Grammaire',
+            regle: `La forme correcte attendue est « ${cW} » au lieu de « ${eW} ».`,
+          });
+        }
+      }
+
+      for (const item of uniqueErrors) {
+        if (!item.err || item.err.length < 2 || item.err.length > 65) continue;
+        const escaped = item.err.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+        const rx = new RegExp(`(?<![A-Za-zÀ-ÿ0-9_])${escaped}(?![A-Za-zÀ-ÿ0-9_])`, 'i');
+        const m = rx.exec(transContent);
+        if (m && typeof m.index === 'number') {
+          const before = transContent.slice(0, m.index);
+          const lastOpen = before.lastIndexOf('<span class="err-highlight"');
+          const lastClose = before.lastIndexOf('</span>');
+          if (!(lastOpen !== -1 && lastOpen > lastClose)) {
+            transContent =
+              transContent.slice(0, m.index) +
+              `<span class="err-highlight">${m[0]} [${item.corr}]</span>` +
+              transContent.slice(m.index + m[0].length);
+          }
+        }
+      }
+
+      if (transMatch) {
+        result = result.replace(transMatch[0], `[[TRANSCRIPTION]]${transContent}`);
+      }
+    }
+
+    if (uniqueErrors.length > 0) {
+      if (tableMatch) {
+        let updatedTable = tableContent;
+        if (!updatedTable.includes('|')) {
+          updatedTable = `| Extrait fautif (en rouge) | Nature de l'erreur | Correction certifiée (en vert) | Règle pédagogique précise |\n| :--- | :--- | :--- | :--- |`;
+        }
+        for (const item of uniqueErrors) {
+          const esc = item.err.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const existsRx = new RegExp(`\\|\\s*(?:<span[^>]*>)?\\s*${esc}\\s*(?:<\\/span>)?\\s*\\|`, 'i');
+          if (!existsRx.test(updatedTable)) {
+            updatedTable += `\n| <span class="err-highlight">${item.err}</span> | ${item.nature} | <span class="corr-green">${item.corr}</span> | ${item.regle} |`;
+          }
+        }
+        result = result.replace(tableMatch[0], `[[TABLEAU]]\n${updatedTable}\n\n`);
+      } else {
+        const rows = uniqueErrors.map(
+          (item) => `| <span class="err-highlight">${item.err}</span> | ${item.nature} | <span class="corr-green">${item.corr}</span> | ${item.regle} |`
+        );
+        result += `\n\n[[TABLEAU]]\n| Extrait fautif (en rouge) | Nature de l'erreur | Correction certifiée (en vert) | Règle pédagogique précise |\n| :--- | :--- | :--- | :--- |\n${rows.join('\n')}\n`;
+      }
+    }
+
+    return { text: result, errorCount: uniqueErrors.length };
+  }
+
+  function extractAndValidateAiGradingGrid(resText, bareme, errorCount, flags) {
+    const scoreMap = new Map();
+    const normalizeLabelKey = (s) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    const jsonBlockMatch = resText.match(/\[\[GRILLE_JSON\]\]\s*([\s\S]*?)(?=(?:\[\[|$))/i);
+    if (jsonBlockMatch) {
+      const cleanedJson = jsonBlockMatch[1]
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim();
+      const objMatch = cleanedJson.match(/\{[\s\S]*\}/);
+      if (objMatch) {
+        try {
+          const parsed = JSON.parse(objMatch[0]);
+          const parsedCriteria = Array.isArray(parsed?.criteria) ? parsed.criteria : [];
+          for (const pc of parsedCriteria) {
+            const rawScore = typeof pc?.score === 'number' ? pc.score : parseFloat(String(pc?.score ?? '').replace(',', '.'));
+            if (!Number.isFinite(rawScore)) continue;
+            const pcId = String(pc?.id || '').trim();
+            const pcNorm = normalizeLabelKey(pc?.label || '');
+            const matched = bareme.criteria.find(
+              (c) =>
+                (pcId && c.id === pcId) ||
+                normalizeLabelKey(c.label) === pcNorm ||
+                (pcNorm.length >= 4 && (normalizeLabelKey(c.label).includes(pcNorm) || pcNorm.includes(normalizeLabelKey(c.label))))
+            );
+            if (matched) {
+              scoreMap.set(matched.id, {
+                score: roundQuarter(Math.max(0, Math.min(matched.maxPoints, rawScore))),
+                justification: typeof pc?.justification === 'string' ? pc.justification.trim().slice(0, 220) : undefined,
+              });
+            }
+          }
+        } catch {
+          // fallback below
+        }
+      }
+    }
+
+    const grilleMatch = resText.match(/\[\[GRILLE\]\]\s*:?\s*([^\n]+)/i);
+    if (grilleMatch) {
+      const segments = grilleMatch[1].split('|');
+      for (const seg of segments) {
+        const kv = seg.match(/([^:]+):\s*(\d+(?:[.,]\d+)?)/);
+        if (!kv) continue;
+        const kNorm = normalizeLabelKey(kv[1]);
+        const val = parseFloat(kv[2].replace(',', '.'));
+        if (!Number.isFinite(val)) continue;
+        const matched = bareme.criteria.find(
+          (c) =>
+            normalizeLabelKey(c.label) === kNorm ||
+            normalizeLabelKey(c.id) === kNorm ||
+            (kNorm.length >= 4 && (normalizeLabelKey(c.label).includes(kNorm) || kNorm.includes(normalizeLabelKey(c.label))))
+        );
+        if (matched && !scoreMap.has(matched.id)) {
+          scoreMap.set(matched.id, {
+            score: roundQuarter(Math.max(0, Math.min(matched.maxPoints, val))),
+          });
+        }
+      }
+    }
+
+    let criteriaScores = bareme.criteria.map((c) => {
+      const entry = scoreMap.get(c.id);
+      const fallbackScore = roundQuarter(c.maxPoints * 0.55);
+      return {
+        id: c.id,
+        label: c.label,
+        score: entry ? entry.score : fallbackScore,
+        maxPoints: c.maxPoints,
+        ...(entry?.justification ? { justification: entry.justification } : {}),
+      };
+    });
+
+    if (flags.isHorsSujet || flags.isCopieIncomplete) {
+      criteriaScores = criteriaScores.map((c) => ({ ...c, score: 0 }));
+    } else {
+      if (errorCount >= 3) {
+        const langRatioCap = errorCount >= 7 ? 0.35 : errorCount >= 5 ? 0.55 : 0.75;
+        criteriaScores = criteriaScores.map((c) => {
+          const low = normalizeLabelKey(c.label);
+          const isLangCriterion =
+            low.includes('langue') ||
+            low.includes('orthographe') ||
+            low.includes('grammaire') ||
+            low.includes('syntaxe') ||
+            low.includes('conjugaison') ||
+            low.includes('correction linguistique');
+          if (isLangCriterion) {
+            const cap = roundQuarter(c.maxPoints * langRatioCap);
+            return { ...c, score: Math.min(c.score, cap) };
+          }
+          return c;
+        });
+      }
+
+      const capTotalToRatio = (maxRatio) => {
+        const maxAllowed = roundTwo(bareme.total * maxRatio);
+        const currentSum = roundTwo(criteriaScores.reduce((acc, c) => acc + c.score, 0));
+        if (currentSum > maxAllowed && currentSum > 0) {
+          const factor = maxAllowed / currentSum;
+          criteriaScores = criteriaScores.map((c) => ({
+            ...c,
+            score: roundQuarter(Math.min(c.maxPoints, c.score * factor)),
+          }));
+          let newSum = roundTwo(criteriaScores.reduce((acc, c) => acc + c.score, 0));
+          for (let i = criteriaScores.length - 1; i >= 0 && newSum > maxAllowed; i--) {
+            const excess = roundTwo(newSum - maxAllowed);
+            const reducible = Math.min(criteriaScores[i].score, excess);
+            criteriaScores[i].score = roundTwo(criteriaScores[i].score - reducible);
+            newSum = roundTwo(criteriaScores.reduce((acc, c) => acc + c.score, 0));
+          }
+        }
+      };
+
+      if (flags.isQuestionDeviation) {
+        capTotalToRatio(0.2);
+      } else if (flags.isDirectStart || flags.isMissingConclusion) {
+        capTotalToRatio(0.5);
+      }
+    }
+
+    const finalTotal = roundTwo(
+      Math.min(
+        bareme.total,
+        criteriaScores.reduce((acc, c) => acc + c.score, 0)
+      )
+    );
+
+    const gradingGrid = {
+      totalMax: bareme.total,
+      totalScore: finalTotal,
+      isCustom: bareme.isCustom,
+      criteria: criteriaScores,
+    };
+
+    let outText = resText;
+    const serializedJson = `[[GRILLE_JSON]]\n${JSON.stringify(gradingGrid)}\n`;
+    if (jsonBlockMatch) {
+      outText = outText.replace(jsonBlockMatch[0], `${serializedJson}\n`);
+    } else {
+      outText = `${serializedJson}\n${outText}`;
+    }
+
+    const legacyGrilleStr = bareme.isCustom
+      ? criteriaScores.map((c) => `${c.label}:${c.score}/${c.maxPoints}`).join('|')
+      : criteriaScores.map((c) => `${c.label}:${c.score}`).join('|');
+
+    if (grilleMatch) {
+      outText = outText.replace(grilleMatch[0], `[[GRILLE]] : ${legacyGrilleStr}`);
+    } else {
+      outText = `[[GRILLE]] : ${legacyGrilleStr}\n\n${outText}`;
+    }
+
+    return { text: outText, gradingGrid };
+  }
+
+  const sanitizeAndCapResult = (resText) => {
+    const synced = syncTranscriptionAndTableErrors(resText);
+    let result = synced.text;
+
+    if (!missingConclDetected) {
+      result = result.replace(/\[\[SANS_CONCLUSION\]\]/gi, '');
+    }
+
+    const isDeviation =
+      !missingConclDetected &&
+      !offTopicDetected &&
+      (result.includes('[[DEVIATION_CONSIGNE]]') ||
+        /d[ée]viation de consigne|non-r[ée]ponse [àa] la question|ne r[ée]pond pas [àa] la question du sujet/i.test(result));
+
+    const isHorsSujetFinal = !missingConclDetected && (offTopicDetected || result.includes('[[HORS_SUJET]]'));
+    const isIncompleteFinal = !missingConclDetected && result.includes('[[COPIE_INCOMPLETE]]');
+    const isDirectStartFinal = result.includes('[[ATTAQUE_DIRECTE]]');
+
+    if (isHorsSujetFinal && !result.includes('[[HORS_SUJET]]')) {
+      result = `[[HORS_SUJET]]\n` + result;
+    }
+
+    if (isDeviation || isHorsSujetFinal) {
+      result = result.replace(/###\s*B\.\s*Texte\s+Intégral[\s\S]*?(?=\n\[\[|$)/i, '');
+    }
+
+    const validated = extractAndValidateAiGradingGrid(result, activeBareme, synced.errorCount, {
+      isHorsSujet: isHorsSujetFinal,
+      isCopieIncomplete: isIncompleteFinal,
+      isQuestionDeviation: isDeviation,
+      isDirectStart: isDirectStartFinal,
+      isMissingConclusion: missingConclDetected,
+    });
+
+    return { result: validated.text, gradingGrid: validated.gradingGrid };
+  };
 
   try {
     // 1. Essai avec OpenAI si configuré
     if (openai) {
-      console.log(`[OpenAI] Génération de l'expertise avec ${openaiModel}...`);
-      const response = await openai.chat.completions.create({
-        model: openaiModel,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: finalUserPrompt }
-        ],
-        temperature: 0.3
-      });
-      let result = response.choices[0]?.message?.content || '';
-      if (result) {
-        if (!isCandidateMissingConclusion(texte || '')) {
-          result = result.replace(/\[\[SANS_CONCLUSION\]\]/gi, '');
+      try {
+        console.log(`[OpenAI] Génération de l'expertise avec ${openaiModel}...`);
+        const response = await openai.chat.completions.create({
+          model: openaiModel,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: finalUserPrompt },
+          ],
+          temperature: 0.2,
+        });
+        const rawResult = response.choices[0]?.message?.content || '';
+        if (rawResult && rawResult.trim().length > 80) {
+          const processed = sanitizeAndCapResult(rawResult);
+          return res.json({
+            result: processed.result,
+            gradingGrid: processed.gradingGrid,
+            bareme: activeBareme,
+            provider: 'openai',
+            aiPowered: true,
+          });
         }
-        if (offTopicDetected && !result.toUpperCase().includes('HORS_SUJET') && !result.toUpperCase().includes('HORS-SUJET') && !result.toUpperCase().includes('HORS SUJET')) {
-          result = `[[HORS_SUJET]]\n[[GRILLE]] : Consigne:0.0|Structure:0.0|Arguments:0.0|Langue:0.0|Lexique:0.0\n\n` + result;
-        }
-        return res.json({ result });
+      } catch (openAiErr) {
+        console.error('[OpenAI Error]:', openAiErr?.message || openAiErr);
       }
     }
 
-    // 2. Essai avec Gemini via @google/genai
+    // 2. Essai avec Gemini via @google/genai (modèles officiels valides)
     if (gemini) {
-      const modelsToTry = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-flash-latest'];
+      const modelsToTry = ['gemini-4-hydrogen', 'gemini-helium', 'gemini-4-neon'];
       for (const m of modelsToTry) {
         try {
           const response = await gemini.models.generateContent({
@@ -2357,30 +2989,48 @@ CONSIGNES CHIRURGICALES POUR LA COMMISSION :
             contents: finalUserPrompt,
             config: {
               systemInstruction: systemPrompt,
-              temperature: 0.25,
-            }
+              temperature: 0.2,
+              ...(m === 'gemini-4-hydrogen' ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+            },
           });
-          let result = response.text || '';
-          if (result && result.trim().length > 100) {
-            if (offTopicDetected && !result.toUpperCase().includes('HORS_SUJET') && !result.toUpperCase().includes('HORS-SUJET') && !result.toUpperCase().includes('HORS SUJET')) {
-              result = `[[HORS_SUJET]]\n[[GRILLE]] : Consigne:0.0|Structure:0.0|Arguments:0.0|Langue:0.0|Lexique:0.0\n\n` + result;
-            }
-            return res.json({ result });
+          const rawResult = response.text || '';
+          if (rawResult && rawResult.trim().length > 100) {
+            const processed = sanitizeAndCapResult(rawResult);
+            return res.json({
+              result: processed.result,
+              gradingGrid: processed.gradingGrid,
+              bareme: activeBareme,
+              provider: `gemini:${m}`,
+              aiPowered: true,
+            });
           }
         } catch (err) {
-          console.warn(`Modèle ${m} non disponible, tentative du suivant...`);
+          console.warn(`[Gemini /api/chat] Modèle ${m} erreur:`, err?.message?.slice(0, 160));
         }
       }
     }
 
     // 3. Moteur Didactique de Secours (Fallback)
-    const fallback = generateFallbackExpertise(sujet || prompt, texte || prompt, nom, filiere);
-    return res.json({ result: fallback });
-
+    const fallbackRaw = generateFallbackExpertise(sujet || prompt, texte || prompt, nom, filiere);
+    const processedFallback = sanitizeAndCapResult(fallbackRaw);
+    return res.json({
+      result: processedFallback.result,
+      gradingGrid: processedFallback.gradingGrid,
+      bareme: activeBareme,
+      provider: 'fallback',
+      aiPowered: false,
+    });
   } catch (error) {
     console.error('Erreur API Chat:', error);
-    const fallback = generateFallbackExpertise(sujet || prompt, texte || prompt, nom, filiere);
-    return res.json({ result: fallback });
+    const fallbackRaw = generateFallbackExpertise(sujet || prompt, texte || prompt, nom, filiere);
+    const processedFallback = sanitizeAndCapResult(fallbackRaw);
+    return res.json({
+      result: processedFallback.result,
+      gradingGrid: processedFallback.gradingGrid,
+      bareme: activeBareme,
+      provider: 'fallback',
+      aiPowered: false,
+    });
   }
 });
 
