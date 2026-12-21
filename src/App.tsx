@@ -38,6 +38,7 @@ import {
   Wrench,
   Hammer,
   Camera,
+  RotateCcw,
 } from 'lucide-react';
 import {
   AtelierProduction,
@@ -46,6 +47,14 @@ import {
   buildAtelierAnalysisCacheKey,
 } from './components/AtelierProduction';
 import { SubjectScannerModal } from './components/SubjectScannerModal';
+import {
+  DEFAULT_BAREME,
+  GradingBareme,
+  CriterionScoreResult,
+  GradingGridResult,
+  formatBaremeNumber,
+  parseBaremeFromSubjectText,
+} from './types/bareme';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { auth } from './firebase/config';
 import {
@@ -1507,6 +1516,9 @@ export default function App() {
   const handleLoadSubject = (subjectItem: RegionalSubject) => {
     setActiveSubjectItem(subjectItem);
     setSujet(subjectItem.consigne);
+    const detectedFromLib = parseBaremeFromSubjectText(subjectItem.consigne);
+    setActiveBareme(detectedFromLib || DEFAULT_BAREME);
+    setCriterionScores([]);
     setIsSubjectValidated(true);
     if (subjectItem.typePlanSuggere === 'Plan Simple') {
       setDetectedPlanType('SIMPLE');
@@ -1816,7 +1828,11 @@ export default function App() {
   const [isVerifying, setIsVerifying] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  // Scores de la grille officielle (10 points)
+  // Barème actif (automatiquement remplacé par le barème détecté sur un sujet scanné)
+  const [activeBareme, setActiveBareme] = useState<GradingBareme>(DEFAULT_BAREME);
+  const [criterionScores, setCriterionScores] = useState<CriterionScoreResult[]>([]);
+
+  // Scores de la grille officielle (synchronisés avec le barème actif)
   const [scores, setScores] = useState({
     c: 0,
     s: 0,
@@ -1887,8 +1903,21 @@ export default function App() {
     };
   }, [texte]);
 
-  // Attribution rigoureuse de la mention officielle selon le barème du Baccalauréat
-  const getMentionData = (note: number, isHorsSujetVal: boolean, isCopieIncompleteVal?: boolean, isDirectStartVal?: boolean, isSansConclusionVal?: boolean, isQuestionDeviationVal?: boolean) => {
+  // Attribution rigoureuse de la mention officielle proportionnellement au barème actif
+  const getMentionData = (
+    note: number,
+    isHorsSujetVal: boolean,
+    isCopieIncompleteVal?: boolean,
+    isDirectStartVal?: boolean,
+    isSansConclusionVal?: boolean,
+    isQuestionDeviationVal?: boolean,
+    totalMax: number = activeBareme.total
+  ) => {
+    const safeMax = totalMax > 0 ? totalMax : 10;
+    const maxStr = formatBaremeNumber(safeMax);
+    const halfStr = formatBaremeNumber(Math.round(safeMax * 0.5 * 100) / 100);
+    const ratio = note / safeMax;
+
     if (isHorsSujetVal) {
       return {
         label: 'Hors-Sujet',
@@ -1897,7 +1926,7 @@ export default function App() {
     }
     if (isCopieIncompleteVal || (note === 0 && !isHorsSujetVal)) {
       return {
-        label: 'Copie Incomplète (0/10)',
+        label: `Copie Incomplète (0/${maxStr})`,
         className: 'bg-red-100 text-red-800 border-red-300',
       };
     }
@@ -1909,35 +1938,35 @@ export default function App() {
     }
     if (isSansConclusionVal) {
       return {
-        label: 'Absence de conclusion (Max 5/10)',
+        label: `Absence de conclusion (Max ${halfStr}/${maxStr})`,
         className: 'bg-amber-100 text-amber-900 border-amber-400 shadow-2xs',
       };
     }
     if (isDirectStartVal) {
       return {
-        label: 'Attaque directe (Max 5/10)',
+        label: `Attaque directe (Max ${halfStr}/${maxStr})`,
         className: 'bg-amber-100 text-amber-900 border-amber-400 shadow-2xs',
       };
     }
-    if (note >= 8.5) {
+    if (ratio >= 0.85) {
       return {
         label: 'Mention Très Bien (Excellence)',
         className: 'bg-emerald-100 text-emerald-800 border-emerald-300 shadow-2xs',
       };
     }
-    if (note >= 7.0) {
+    if (ratio >= 0.7) {
       return {
         label: 'Mention Bien',
         className: 'bg-blue-100 text-blue-800 border-blue-300 shadow-2xs',
       };
     }
-    if (note >= 5.5) {
+    if (ratio >= 0.55) {
       return {
         label: 'Mention Assez Bien',
         className: 'bg-teal-100 text-teal-800 border-teal-300 shadow-2xs',
       };
     }
-    if (note >= 4.0) {
+    if (ratio >= 0.4) {
       return {
         label: 'Mention Passable (À consolider)',
         className: 'bg-amber-100 text-amber-900 border-amber-300 shadow-2xs',
@@ -1959,8 +1988,8 @@ export default function App() {
     ? 0
     : isCopieIncomplete
     ? 0
-    : (parseFloat(scores.total) || (scores.c + scores.s + scores.a + scores.l + scores.x) || 0);
-  const mentionInfo = getMentionData(currentScoreNum, isHorsSujet, isCopieIncomplete, isDirectStart, isSansConclusion, isQuestionDeviation);
+    : (parseFloat(scores.total) || criterionScores.reduce((acc, c) => acc + c.score, 0) || (scores.c + scores.s + scores.a + scores.l + scores.x) || 0);
+  const mentionInfo = getMentionData(currentScoreNum, isHorsSujet, isCopieIncomplete, isDirectStart, isSansConclusion, isQuestionDeviation, activeBareme.total);
 
   // Modal Changement de mot de passe sécurisé par Clé Maître Enseignant
   const [showChangeModal, setShowChangeModal] = useState(false);
@@ -2437,7 +2466,9 @@ export default function App() {
     if (!text) {
       return (
         <span style={{ fontStyle: 'italic', color: '#64748b', fontSize: '10.5pt' }}>
-          Consigne officielle d'examen régional du Baccalauréat
+          {isTroncCommun
+            ? 'Consigne officielle du sujet (Tronc Commun)'
+            : "Consigne officielle d'examen régional du Baccalauréat"}
         </span>
       );
     }
@@ -3113,7 +3144,12 @@ export default function App() {
       if (parsedSujetBlocks.length === 0) {
         pdf.setFont('times', 'italic');
         pdf.setFontSize(10.5);
-        const lines = pdf.splitTextToSize("Consigne officielle d'examen régional du Baccalauréat", contentWidth - 14);
+        const lines = pdf.splitTextToSize(
+          filiereVal.toLowerCase().includes('tronc commun')
+            ? 'Consigne officielle du sujet (Tronc Commun)'
+            : "Consigne officielle d'examen régional du Baccalauréat",
+          contentWidth - 14
+        );
         parsedSujetBlocks.push({ lines, fontStyle: 'italic', fontSize: 10.5, lineHeight: 5.0, color: [100, 116, 139] });
       }
 
@@ -3284,7 +3320,8 @@ export default function App() {
         pdf.setFontSize(8.5);
         pdf.setTextColor(11, 21, 40);
         const mentionStr = !viewingArchiveItem && mentionInfo.label ? ` (${mentionInfo.label})` : '';
-        pdf.text(`Évaluation Pédagogique Officielle : Note globale attribuée : ${activeScore} / 10${mentionStr}`, pageWidth / 2, 275.5, { align: 'center' });
+        const pdfDenom = viewingArchiveItem ? '10' : formatBaremeNumber(activeBareme.total);
+        pdf.text(`Évaluation Pédagogique Officielle : Note globale attribuée : ${activeScore} / ${pdfDenom}${mentionStr}`, pageWidth / 2, 275.5, { align: 'center' });
       }
 
       // ========================================================
@@ -3756,7 +3793,7 @@ export default function App() {
       '<span style="background:#f1f5f9; color:#334155; font-size:0.75rem; font-weight:800; padding:2px 8px; border-radius:6px; border:1px solid #cbd5e1; display:inline-flex; align-items:center; gap:4px; margin-right:6px;">🔍 Diagnostic didactique :</span>');
 
     parsed = parsed.replace(/<strong>Reformulation(?:\s+(?:claire|puissante)(?:\s+et\s+naturelle)?)?(?:\s*\([^)]*\))?\s*:?<\/strong>/gi, 
-      '<span style="background:#ecfdf5; color:#047857; font-size:0.75rem; font-weight:800; padding:2px 8px; border-radius:6px; border:1.5px solid #a7f3d0; display:inline-flex; align-items:center; gap:4px; margin-right:6px; box-shadow:0 1px 2px rgba(4,120,87,0.08);">Reformulation puissante certifiée (1ère Bac) :</span>');
+      `<span style="background:#ecfdf5; color:#047857; font-size:0.75rem; font-weight:800; padding:2px 8px; border-radius:6px; border:1.5px solid #a7f3d0; display:inline-flex; align-items:center; gap:4px; margin-right:6px; box-shadow:0 1px 2px rgba(4,120,87,0.08);">Reformulation puissante certifiée (${isTroncCommun ? 'Tronc Commun' : '1ère Bac'}) :</span>`);
 
     // Mise en page soignée pour Section B : Texte Intégral Réécrit & Fluidifié
     if (hideSectionB) {
@@ -4141,7 +4178,7 @@ export default function App() {
       res = applyGrammarRule(res, /\b(malgr[eé]\s+qu['’]il(?:\s+soit)?)\b/gi, (m) => `<span class="err-highlight" style="${errStyle}">${m} [bien qu'il soit]</span>`);
       res = applyGrammarRule(res, /\b(partager)(?=\s+(?:l['’]avis|cette\s+id[eé]e|ce\s+point))/gi, (m) => `<span class="err-highlight" style="${errStyle}">${m} [partage]</span>`);
 
-      // 3. Si le tableau d'erreurs contient d'autres extraits fautifs, les surligner aussi
+      // 3. Si le tableau d'erreurs contient d'autres extraits fautifs (1 ou plusieurs mots), les surligner aussi
       if (tableRaw) {
         const lines = tableRaw.split('\n');
         for (const l of lines) {
@@ -4150,9 +4187,9 @@ export default function App() {
           if (parts.length >= 3) {
             const rawErr = parts[0].replace(/<[^>]*>/g, '').trim();
             const rawCorr = parts[2].replace(/<[^>]*>/g, '').trim();
-            if (rawErr && rawErr.length >= 2 && rawErr !== '-' && rawErr !== '?' && !rawErr.includes(' ') && rawErr.length < 25) {
-              const esc = rawErr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-              res = applyGrammarRule(res, new RegExp(`\\b(${esc})\\b`, 'gi'), (m) => {
+            if (rawErr && rawErr.length >= 2 && rawErr !== '-' && rawErr !== '?' && rawErr.length <= 65) {
+              const esc = rawErr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+              res = applyGrammarRule(res, new RegExp(`(?<![a-zA-ZÀ-ÿ0-9_])(${esc})(?![a-zA-ZÀ-ÿ0-9_])`, 'gi'), (m) => {
                 return `<span class="err-highlight" style="${errStyle}">${m}${rawCorr ? ` [${rawCorr}]` : ''}</span>`;
               });
             }
@@ -4909,6 +4946,7 @@ export default function App() {
           filiere,
           sujet,
           texte,
+          bareme: activeBareme,
         }),
       });
 
@@ -4994,229 +5032,135 @@ export default function App() {
       const isQuestionDeviationDetected = !isDirectStartDetected && !isSansConclusionDetected && !isCopieIncompleteDetected && !horsSujet && (questionDeviationCheck.isDeviation || isAiExplicitQuestionDeviation);
       setIsQuestionDeviation(isQuestionDeviationDetected);
 
-      let scoreC = 2.0;
-      let scoreS = 1.8;
-      let scoreA = 1.8;
-      let scoreL = 2.1;
-      let scoreX = 1.3;
-      let totalCalc = '9.0';
+      const effectiveBareme: GradingBareme =
+        data?.bareme && Array.isArray(data.bareme.criteria) && data.bareme.criteria.length > 0
+          ? data.bareme
+          : activeBareme;
+      const totalDenom = effectiveBareme.total > 0 ? effectiveBareme.total : 10;
+      const totalDenomStr = formatBaremeNumber(totalDenom);
 
-      // Si la copie est incomplète (manque intro ou conclusion) : 0/10 éliminatoire immédiat
-      // Sans mentionner sous la note le badge hors sujet !
-      if (isCopieIncompleteDetected) {
-        scoreC = 0.0;
-        scoreS = 0.0;
-        scoreA = 0.0;
-        scoreL = 0.0;
-        scoreX = 0.0;
-        totalCalc = '0.0';
-        if (v1) v1.innerText = '0.0';
-        if (v2) v2.innerText = '0.0';
-        if (v3) v3.innerText = '0.0';
-        if (v4) v4.innerText = '0.0';
-        if (v5) v5.innerText = '0.0';
-        if (rTotal) rTotal.innerText = '0/10';
-        const rMention = document.getElementById('rMention');
-        if (rMention) {
-          const mentionData = getMentionData(0, false, true, false, false);
-          rMention.innerText = mentionData.label; // "Copie Incomplète (0/10)"
-          rMention.className = `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border shadow-2xs ${mentionData.className}`;
+      const parseAiCriteriaGrid = (): GradingGridResult => {
+        if (data?.gradingGrid && Array.isArray(data.gradingGrid.criteria) && data.gradingGrid.criteria.length > 0) {
+          return data.gradingGrid as GradingGridResult;
         }
-      } else if (horsSujet) {
-        scoreC = 0.0;
-        scoreS = 0.0;
-        scoreA = 0.0;
-        scoreL = 0.0;
-        scoreX = 0.0;
-        totalCalc = '0.0';
-        if (v1) v1.innerText = '0.0';
-        if (v2) v2.innerText = '0.0';
-        if (v3) v3.innerText = '0.0';
-        if (v4) v4.innerText = '0.0';
-        if (v5) v5.innerText = '0.0';
-        if (rTotal) rTotal.innerText = '0/10';
-        const rMention = document.getElementById('rMention');
-        if (rMention) {
-          const mentionData = getMentionData(0, true, false, false, false);
-          rMention.innerText = mentionData.label; // "Hors-Sujet"
-          rMention.className = `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border shadow-2xs ${mentionData.className}`;
-        }
-      } else {
-        if (g) {
-          const c = g.match(/Consigne\s*:\s*([\d.]+)/i);
-          const s = g.match(/Structure\s*:\s*([\d.]+)/i);
-          const a = g.match(/Arguments\s*:\s*([\d.]+)/i);
-          const l = g.match(/Langue\s*:\s*([\d.]+)/i);
-          const x = g.match(/Lexique\s*:\s*([\d.]+)/i);
-
-          if (c) scoreC = parseFloat(c[1]);
-          if (s) scoreS = parseFloat(s[1]);
-          if (a) scoreA = parseFloat(a[1]);
-          if (l) scoreL = parseFloat(l[1]);
-          if (x) scoreX = parseFloat(x[1]);
-
-          // Si la copie ne répond pas à la question posée (déviation de consigne) :
-          // Règle formelle : Consigne sanctionnée à 0.25/2 et note globale plafonnée à 2/10 maximum !
-          if (isQuestionDeviationDetected) {
-            scoreC = Math.min(scoreC, 0.25); // Sanction consigne
-            scoreS = Math.min(scoreS, 0.5);
-            scoreA = Math.min(scoreA, 0.25);
-            let sumTotal = scoreC + scoreS + scoreA + scoreL + scoreX;
-            if (sumTotal > 2.0) {
-              const factor = (2.0 - scoreC) / (scoreS + scoreA + scoreL + scoreX);
-              scoreS = +(scoreS * factor).toFixed(1);
-              scoreA = +(scoreA * factor).toFixed(1);
-              scoreL = +(scoreL * factor).toFixed(1);
-              scoreX = +(2.0 - (scoreC + scoreS + scoreA + scoreL)).toFixed(1);
-              if (scoreX < 0) {
-                scoreX = 0.3;
-                scoreL = +(2.0 - (scoreC + scoreS + scoreA + scoreX)).toFixed(1);
+        const jsonRaw = extract('GRILLE_JSON');
+        if (jsonRaw) {
+          const objM = jsonRaw.match(/\{[\s\S]*\}/);
+          if (objM) {
+            try {
+              const parsed = JSON.parse(objM[0]);
+              if (Array.isArray(parsed?.criteria) && parsed.criteria.length > 0) {
+                const crits: CriterionScoreResult[] = effectiveBareme.criteria.map((c) => {
+                  const found = parsed.criteria.find(
+                    (pc: any) => pc?.id === c.id || String(pc?.label || '').toLowerCase() === c.label.toLowerCase()
+                  );
+                  const sc = found && Number.isFinite(Number(found.score))
+                    ? Math.max(0, Math.min(c.maxPoints, Number(found.score)))
+                    : Math.round(c.maxPoints * 0.55 * 4) / 4;
+                  return {
+                    id: c.id,
+                    label: c.label,
+                    score: Math.round(sc * 100) / 100,
+                    maxPoints: c.maxPoints,
+                    ...(typeof found?.justification === 'string' ? { justification: found.justification } : {}),
+                  };
+                });
+                const sum = Math.round(crits.reduce((acc, item) => acc + item.score, 0) * 100) / 100;
+                return { totalMax: totalDenom, totalScore: Math.min(totalDenom, sum), isCustom: effectiveBareme.isCustom, criteria: crits };
               }
+            } catch {
+              // fallback below
             }
-            totalCalc = Math.min(2.0, scoreC + scoreS + scoreA + scoreL + scoreX).toFixed(1);
-          } else if (isSansConclusionDetected) {
-            scoreS = Math.min(scoreS, 0.5); // Structure lourdement pénalisée car absence totale de conclusion
-            let sumTotal = scoreC + scoreS + scoreA + scoreL + scoreX;
-            if (sumTotal > 5.0) {
-              const factor = (5.0 - scoreS) / (scoreC + scoreA + scoreL + scoreX);
-              scoreC = +(scoreC * factor).toFixed(1);
-              scoreA = +(scoreA * factor).toFixed(1);
-              scoreL = +(scoreL * factor).toFixed(1);
-              scoreX = +(5.0 - (scoreC + scoreS + scoreA + scoreL)).toFixed(1);
-              if (scoreX < 0) {
-                scoreX = 0.5;
-                scoreL = +(5.0 - (scoreC + scoreS + scoreA + scoreX)).toFixed(1);
-              }
-            }
-            totalCalc = Math.min(5.0, scoreC + scoreS + scoreA + scoreL + scoreX).toFixed(1);
-          } else if (isDirectStartDetected) {
-            // Si l'élève commence directement par "personnellement / de ma part / pour moi..." sans intro mais avec dev & concl :
-            // Sa note globale NE DOIT PAS DÉPASSER 5/10 !
-            scoreS = Math.min(scoreS, 0.5); // Structure lourdement pénalisée car absence totale d'introduction
-            let sumTotal = scoreC + scoreS + scoreA + scoreL + scoreX;
-            if (sumTotal > 5.0) {
-              const factor = (5.0 - scoreS) / (scoreC + scoreA + scoreL + scoreX);
-              scoreC = +(scoreC * factor).toFixed(1);
-              scoreA = +(scoreA * factor).toFixed(1);
-              scoreL = +(scoreL * factor).toFixed(1);
-              scoreX = +(5.0 - (scoreC + scoreS + scoreA + scoreL)).toFixed(1);
-              if (scoreX < 0) {
-                scoreX = 0.5;
-                scoreL = +(5.0 - (scoreC + scoreS + scoreA + scoreX)).toFixed(1);
-              }
-            }
-            totalCalc = Math.min(5.0, scoreC + scoreS + scoreA + scoreL + scoreX).toFixed(1);
-          } else {
-            // Si l'introduction ne présente pas le sujet avec une bonne amorce : note de structure fixée à 0.75
-            const rawLow = raw.toLowerCase();
-            const introP = (texte.split(/\n\s*\n/)[0] || '').toLowerCase().trim();
-            const hasSolidAmorce = introP.length >= 30 && (
-              introP.includes('oeuvre') || introP.includes('œuvre') ||
-              introP.includes('sefrioui') || introP.includes('boîte') || introP.includes('boite') ||
-              introP.includes('antigone') || introP.includes('condamné') || introP.includes('condamne') ||
-              introP.includes('roman') || introP.includes('pièce') || introP.includes('piece') ||
-              introP.includes('société') || introP.includes('societe') || introP.includes('époque') ||
-              introP.includes('depuis') || introP.includes('quand on plonge') || introP.includes('solitude') ||
-              introP.includes('hugo') || introP.includes('anouilh') || introP.includes('auteur') ||
-              introP.includes('littérature') || introP.includes('litterature') || introP.includes('thème') || introP.includes('theme')
-            );
-            const hasBadAmorce = !hasSolidAmorce && (
-              rawLow.includes('amorce défaillante') || 
-              rawLow.includes('amorce defaillante') || 
-              rawLow.includes('amorce abrupte') || 
-              rawLow.includes('amorce à renforcer') ||
-              rawLow.includes('0.75 pour la structure') ||
-              rawLow.includes('0.75/2')
-            );
-            if (hasBadAmorce && scoreS > 0.75) {
-              scoreS = 0.75;
-            }
-
-            // Exécution rigoureuse et exigeante du barème officiel :
-            // Aucun rehaussement artificiel vers 9/10 ! Les copies normales ou moyennes
-            // manquant de pertinence, de cohérence ou d'ancrage littéraire sont notées avec sévérité didactique.
-            
-            // 1. Audit linguistique strict : sanction mathématique du nombre d'erreurs réelles
-            const rawTableExtract = extract('TABLEAU');
-            const errorRows = (rawTableExtract.match(/\|[^|\n]+\|[^|\n]+\|[^|\n]+\|/g) || []).filter(
-              (row: string) => !row.includes('---') && !row.toLowerCase().includes('erreur') && !row.toLowerCase().includes('extrait fautif')
-            );
-            const realErrorCount = errorRows.length;
-
-            if (realErrorCount >= 7) {
-              scoreL = Math.min(scoreL, 0.75);
-            } else if (realErrorCount >= 5) {
-              scoreL = Math.min(scoreL, 1.25);
-            } else if (realErrorCount >= 3) {
-              scoreL = Math.min(scoreL, 1.75);
-            }
-
-            // 2. Audit de la pertinence argumentative & ancrage littéraire concret
-            const lowerCopy = texte.toLowerCase();
-            const hasLiteraryReference = lowerCopy.includes('boîte') || lowerCopy.includes('boite') ||
-              lowerCopy.includes('sefrioui') || lowerCopy.includes('sidi mohammed') ||
-              lowerCopy.includes('antigone') || lowerCopy.includes('anouilh') || lowerCopy.includes('créon') ||
-              lowerCopy.includes('creon') || lowerCopy.includes('condamné') || lowerCopy.includes('condamne') ||
-              lowerCopy.includes('hugo') || lowerCopy.includes('maâlem') || lowerCopy.includes('maalem');
-
-            // Si le devoir ne comporte aucun ancrage littéraire concret dans une œuvre au programme,
-            // les critères d'arguments et de pertinence sont plafonnés à 1.25/2.0
-            if (!hasLiteraryReference && scoreA > 1.25) {
-              scoreA = 1.25;
-            }
-
-            totalCalc = (scoreC + scoreS + scoreA + scoreL + scoreX).toFixed(1);
           }
-
-          if (c && v1) v1.innerText = scoreC.toFixed(1);
-          if (s && v2) v2.innerText = scoreS.toFixed(1);
-          if (a && v3) v3.innerText = scoreA.toFixed(1);
-          if (l && v4) v4.innerText = scoreL.toFixed(1);
-          if (x && v5) v5.innerText = scoreX.toFixed(1);
-        } else {
-          if (isQuestionDeviationDetected) {
-            scoreC = 0.25;
-            scoreS = 0.5;
-            scoreA = 0.25;
-            scoreL = 0.6;
-            scoreX = 0.4;
-            totalCalc = '2.0';
-          } else if (isSansConclusionDetected) {
-            scoreC = 1.2;
-            scoreS = 0.5;
-            scoreA = 1.5;
-            scoreL = 1.2;
-            scoreX = 0.6;
-            totalCalc = '5.0';
-          } else if (isDirectStartDetected) {
-            scoreC = 1.0;
-            scoreS = 0.5;
-            scoreA = 1.5;
-            scoreL = 1.3;
-            scoreX = 0.7;
-            totalCalc = '5.0';
-          } else {
-            // Fallback mesuré et réaliste si la grille n'a pas été fournie par l'IA
-            scoreC = 1.25;
-            scoreS = 1.0;
-            scoreA = 1.0;
-            scoreL = 1.5;
-            scoreX = 0.75;
-            totalCalc = '5.5';
+        }
+        // Fallback parsing depuis [[GRILLE]]
+        const crits: CriterionScoreResult[] = effectiveBareme.criteria.map((c) => {
+          let sc = Math.round(c.maxPoints * 0.55 * 4) / 4;
+          if (g) {
+            const escLabel = c.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const m = g.match(new RegExp(`${escLabel}\\s*:\\s*([\\d.]+)`, 'i'));
+            if (m) {
+              const parsedVal = parseFloat(m[1]);
+              if (Number.isFinite(parsedVal)) {
+                sc = Math.max(0, Math.min(c.maxPoints, parsedVal));
+              }
+            }
           }
-          if (v1) v1.innerText = scoreC.toFixed(1);
-          if (v2) v2.innerText = scoreS.toFixed(1);
-          if (v3) v3.innerText = scoreA.toFixed(1);
-          if (v4) v4.innerText = scoreL.toFixed(1);
-          if (v5) v5.innerText = scoreX.toFixed(1);
+          return { id: c.id, label: c.label, score: Math.round(sc * 100) / 100, maxPoints: c.maxPoints };
+        });
+        const sum = Math.round(crits.reduce((acc, item) => acc + item.score, 0) * 100) / 100;
+        return { totalMax: totalDenom, totalScore: Math.min(totalDenom, sum), isCustom: effectiveBareme.isCustom, criteria: crits };
+      };
+
+      let finalGrid = parseAiCriteriaGrid();
+
+      if (isCopieIncompleteDetected || horsSujet) {
+        finalGrid = {
+          ...finalGrid,
+          totalScore: 0,
+          criteria: finalGrid.criteria.map((c) => ({ ...c, score: 0 })),
+        };
+      } else if (isQuestionDeviationDetected) {
+        const cap = Math.round(totalDenom * 0.2 * 100) / 100;
+        if (finalGrid.totalScore > cap && finalGrid.totalScore > 0) {
+          const factor = cap / finalGrid.totalScore;
+          const scaled = finalGrid.criteria.map((c) => ({
+            ...c,
+            score: Math.round(Math.min(c.maxPoints, c.score * factor) * 4) / 4,
+          }));
+          const sSum = Math.min(cap, Math.round(scaled.reduce((acc, item) => acc + item.score, 0) * 100) / 100);
+          finalGrid = { ...finalGrid, totalScore: sSum, criteria: scaled };
         }
-        if (rTotal) rTotal.innerText = `${totalCalc}/10`;
-        const rMention = document.getElementById('rMention');
-        if (rMention) {
-          const mentionData = getMentionData(parseFloat(totalCalc) || 0, false, false, isDirectStartDetected, isSansConclusionDetected, isQuestionDeviationDetected);
-          rMention.innerText = mentionData.label;
-          rMention.className = `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border shadow-2xs ${mentionData.className}`;
+      } else if (isSansConclusionDetected || isDirectStartDetected) {
+        const cap = Math.round(totalDenom * 0.5 * 100) / 100;
+        if (finalGrid.totalScore > cap && finalGrid.totalScore > 0) {
+          const factor = cap / finalGrid.totalScore;
+          const scaled = finalGrid.criteria.map((c) => ({
+            ...c,
+            score: Math.round(Math.min(c.maxPoints, c.score * factor) * 4) / 4,
+          }));
+          const sSum = Math.min(cap, Math.round(scaled.reduce((acc, item) => acc + item.score, 0) * 100) / 100);
+          finalGrid = { ...finalGrid, totalScore: sSum, criteria: scaled };
         }
+      }
+
+      setCriterionScores(finalGrid.criteria);
+
+      const findLegacyScore = (keywords: string[], fallbackIdx: number) => {
+        const byKey = finalGrid.criteria.find((c) =>
+          keywords.some((k) => c.label.toLowerCase().includes(k) || c.id.toLowerCase().includes(k))
+        );
+        if (byKey) return byKey.score;
+        return finalGrid.criteria[fallbackIdx]?.score ?? 0;
+      };
+
+      const scoreC = findLegacyScore(['consigne', 'sujet', 'conformit'], 0);
+      const scoreS = findLegacyScore(['structure', 'coh', 'organis'], 1);
+      const scoreA = findLegacyScore(['argument', 'id', 'pertinen'], 2);
+      const scoreL = findLegacyScore(['langue', 'orthographe', 'grammaire', 'syntaxe'], 3);
+      const scoreX = findLegacyScore(['lexique', 'vocabulaire', 'pr'], 4);
+      const totalCalc = formatBaremeNumber(finalGrid.totalScore);
+
+      if (v1) v1.innerText = formatBaremeNumber(scoreC);
+      if (v2) v2.innerText = formatBaremeNumber(scoreS);
+      if (v3) v3.innerText = formatBaremeNumber(scoreA);
+      if (v4) v4.innerText = formatBaremeNumber(scoreL);
+      if (v5) v5.innerText = formatBaremeNumber(scoreX);
+      if (rTotal) rTotal.innerText = `${totalCalc}/${totalDenomStr}`;
+
+      const rMention = document.getElementById('rMention');
+      if (rMention) {
+        const mentionData = getMentionData(
+          finalGrid.totalScore,
+          horsSujet,
+          isCopieIncompleteDetected,
+          isDirectStartDetected,
+          isSansConclusionDetected,
+          isQuestionDeviationDetected,
+          totalDenom
+        );
+        rMention.innerText = mentionData.label;
+        rMention.className = `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border shadow-2xs ${mentionData.className}`;
       }
 
       setScores({
@@ -6457,6 +6401,12 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     if (sujet.trim()) {
+                      if (!activeBareme.isCustom) {
+                        const detected = parseBaremeFromSubjectText(sujet);
+                        if (detected) {
+                          setActiveBareme(detected);
+                        }
+                      }
                       setStudentScanNotice(null);
                       setIsSubjectValidated(true);
                     }
@@ -6471,14 +6421,55 @@ export default function App() {
             </div>
           )}
 
-          {/* Barème officiel en pilules */}
+          {/* Barème officiel dynamique (s'adapte automatiquement au barème imposé par le sujet scanné) */}
           <div className="flex flex-wrap items-center gap-2 mt-4 pt-3 border-t border-slate-200">
-            <span className="text-xs uppercase font-bold text-slate-600 mr-1">Barème Officiel :</span>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-white border border-slate-300 text-slate-800 shadow-2xs">Consigne <b className="ml-1 text-slate-950 font-bold">2pt</b></span>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-white border border-slate-300 text-slate-800 shadow-2xs">Structure <b className="ml-1 text-slate-950 font-bold">2pt</b></span>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-white border border-slate-300 text-slate-800 shadow-2xs">Arguments <b className="ml-1 text-slate-950 font-bold">2pt</b></span>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-white border border-slate-300 text-[#c5221f] shadow-2xs">Langue <b className="ml-1 font-bold">2.5pt</b></span>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-white border border-slate-300 text-slate-800 shadow-2xs">Lexique <b className="ml-1 text-slate-950 font-bold">1.5pt</b></span>
+            <span className="text-xs uppercase font-bold text-slate-600 mr-1">
+              {activeBareme.isCustom ? 'Barème du sujet :' : 'Barème Officiel :'}
+            </span>
+            {activeBareme.criteria.map((crit) => {
+              const isLang = /langue|orthographe|grammaire|syntaxe/i.test(crit.label);
+              return (
+                <span
+                  key={crit.id}
+                  title={crit.description || crit.label}
+                  className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-white border shadow-2xs ${
+                    activeBareme.isCustom
+                      ? 'border-amber-300 text-slate-900'
+                      : isLang
+                      ? 'border-slate-300 text-[#c5221f]'
+                      : 'border-slate-300 text-slate-800'
+                  }`}
+                >
+                  {crit.label}
+                  <b className={`ml-1 font-bold ${isLang ? 'text-[#c5221f]' : 'text-slate-950'}`}>
+                    {formatBaremeNumber(crit.maxPoints)}pt{crit.maxPoints > 1 ? 's' : ''}
+                  </b>
+                </span>
+              );
+            })}
+            <span
+              className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-black border shadow-2xs ${
+                activeBareme.isCustom
+                  ? 'bg-amber-50 border-amber-400 text-amber-900'
+                  : 'bg-slate-100 border-slate-300 text-slate-700'
+              }`}
+            >
+              Total : /{formatBaremeNumber(activeBareme.total)} pts
+            </span>
+            {activeBareme.isCustom && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveBareme(DEFAULT_BAREME);
+                  setCriterionScores([]);
+                }}
+                className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition cursor-pointer"
+                title="Revenir au barème standard sur 10 points"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Barème par défaut (/10)</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -6769,7 +6760,7 @@ export default function App() {
                 </div>
                 <div className="flex items-center justify-between w-full text-red-600 text-[9px] sm:text-xs font-black uppercase tracking-wider mt-1 gap-4">
                   <span>SANCTION ACADÉMIQUE</span>
-                  <span className="text-sm sm:text-lg font-mono font-black underline decoration-2">NOTE : 0 / 10</span>
+                  <span className="text-sm sm:text-lg font-mono font-black underline decoration-2">NOTE : 0 / {formatBaremeNumber(activeBareme.total)}</span>
                   <span>CADRE OFFICIEL</span>
                 </div>
               </div>
@@ -6781,14 +6772,14 @@ export default function App() {
             <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center overflow-hidden">
               <div className="transform -rotate-24 select-none px-8 py-5 sm:px-14 sm:py-7 border-6 sm:border-8 border-red-600/90 rounded-2xl sm:rounded-3xl bg-red-600/[0.08] backdrop-blur-[1px] shadow-2xl flex flex-col items-center justify-center text-center max-w-[90vw] border-double">
                 <div className="flex items-center gap-2 sm:gap-3 text-red-600 text-[10px] sm:text-xs font-black uppercase tracking-[0.25em] mb-1">
-                  <span>DIRECTION DES EXAMENS DU BACCALAURÉAT</span>
+                  <span>{isTroncCommun ? 'ÉVALUATION OFFICIELLE DE PRODUCTION ÉCRITE' : 'DIRECTION DES EXAMENS DU BACCALAURÉAT'}</span>
                 </div>
                 <div className="text-3xl sm:text-6xl font-black font-cinzel text-red-600 tracking-[0.15em] sm:tracking-[0.18em] drop-shadow-xs uppercase border-y-2 sm:border-y-4 border-red-600/80 py-1.5 sm:py-2.5 my-1">
                   COPIE INCOMPLÈTE
                 </div>
                 <div className="flex items-center justify-between w-full text-red-600 text-[9px] sm:text-xs font-black uppercase tracking-wider mt-1 gap-4">
                   <span>SANCTION ÉLIMINATOIRE</span>
-                  <span className="text-sm sm:text-lg font-mono font-black underline decoration-2">NOTE : 0 / 10</span>
+                  <span className="text-sm sm:text-lg font-mono font-black underline decoration-2">NOTE : 0 / {formatBaremeNumber(activeBareme.total)}</span>
                   <span>CADRE OFFICIEL</span>
                 </div>
               </div>
@@ -6828,7 +6819,9 @@ export default function App() {
                     <span className="text-slate-300">|</span>
                     <div className="flex items-center gap-1.5">
                       <span className="font-bold text-slate-900 uppercase">Épreuve :</span>
-                      <span className="text-slate-700">Production Écrite (Français - 1ère Bac)</span>
+                      <span className="text-slate-700">
+                        Production Écrite (Français - {isTroncCommun ? 'Tronc Commun' : '1ère Bac'})
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -6843,7 +6836,11 @@ export default function App() {
                         isHorsSujet || isCopieIncomplete ? 'text-red-700' : isQuestionDeviation ? 'text-rose-800' : isDirectStart || isSansConclusion ? 'text-amber-800' : 'text-slate-950'
                       }`}
                     >
-                      {isHorsSujet || isCopieIncomplete ? '0/10' : scores.total ? `${scores.total}/10` : '—/10'}
+                      {isHorsSujet || isCopieIncomplete
+                        ? `0/${formatBaremeNumber(activeBareme.total)}`
+                        : scores.total
+                        ? `${scores.total}/${formatBaremeNumber(activeBareme.total)}`
+                        : `—/${formatBaremeNumber(activeBareme.total)}`}
                     </span>
                   </div>
 
@@ -6883,10 +6880,10 @@ export default function App() {
                 Sanction Éliminatoire Majeure : Copie Incomplète
               </div>
               <h3 className="font-cinzel text-3xl sm:text-5xl font-black text-red-950 mb-3 tracking-tight">
-                NOTE OFFICIELLE ATTRIBUÉE : 0 / 10
+                NOTE OFFICIELLE ATTRIBUÉE : 0 / {formatBaremeNumber(activeBareme.total)}
               </h3>
               <p className="text-sm font-bold text-red-700 uppercase tracking-wider mb-6">
-                Cadre de Référence Officiel de l'Examen Régional du Baccalauréat
+                {isTroncCommun ? 'Cadre de Référence Officiel du Tronc Commun' : "Cadre de Référence Officiel de l'Examen Régional du Baccalauréat"}
               </p>
 
               <div className="max-w-2xl mx-auto space-y-4 text-left p-6 rounded-xl bg-white border border-red-200 shadow-2xs">
@@ -6914,17 +6911,17 @@ export default function App() {
 
                 <div className="space-y-2 pt-2">
                   <p className="font-outfit text-sm font-bold text-red-900 leading-relaxed">
-                    📜 <strong>Règle Méthodologique Inflexible du Baccalauréat :</strong> Si l'élève n'a pas écrit la conclusion ou l'introduction, il mérite la note éliminatoire de <strong>0/10</strong>.
+                    📜 <strong>Règle Méthodologique Inflexible :</strong> Si l'élève n'a pas écrit la conclusion ou l'introduction, il mérite la note éliminatoire de <strong>0/{formatBaremeNumber(activeBareme.total)}</strong>.
                   </p>
                   <p className="font-outfit text-xs text-slate-700 leading-relaxed">
-                    Une production écrite académique repose obligatoirement sur l'équilibre tripartite. L'omission de l'introduction ou de la conclusion prive la copie de son entrée en matière ou de sa réponse finale. En application stricte des règlements académiques, tous les critères sont annulés (Consigne: 0.0, Structure: 0.0, Arguments: 0.0, Langue: 0.0, Lexique: 0.0) et les parties 1 à 6 sont masquées.
+                    Une production écrite académique repose obligatoirement sur l'équilibre tripartite. L'omission de l'introduction ou de la conclusion prive la copie de son entrée en matière ou de sa réponse finale. En application stricte du barème imposé, tous les critères sont annulés (0.0) et les parties 1 à 6 sont masquées.
                   </p>
                 </div>
 
                 <div className="pt-3 border-t border-red-100 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-red-700">
                   <span>Commission d'Expertise Didactique</span>
                   <span className="bg-red-100 text-red-800 px-2.5 py-1 rounded-md font-extrabold">
-                    🔒 Parties 1 à 6 masquées (Copie Incomplète 0/10)
+                    🔒 Parties 1 à 6 masquées (Copie Incomplète 0/{formatBaremeNumber(activeBareme.total)})
                   </span>
                 </div>
               </div>
@@ -6938,10 +6935,10 @@ export default function App() {
                 Sanction Pédagogique Majeure : Copie Hors-Sujet
               </div>
               <h3 className="font-cinzel text-3xl sm:text-5xl font-black text-red-950 mb-3 tracking-tight">
-                NOTE OFFICIELLE ATTRIBUÉE : 0 / 10
+                NOTE OFFICIELLE ATTRIBUÉE : 0 / {formatBaremeNumber(activeBareme.total)}
               </h3>
               <p className="text-sm font-bold text-red-700 uppercase tracking-wider mb-6">
-                Cadre de Référence Officiel de l'Examen Régional du Baccalauréat
+                {isTroncCommun ? 'Cadre de Référence Officiel du Tronc Commun' : "Cadre de Référence Officiel de l'Examen Régional du Baccalauréat"}
               </p>
 
               <div className="max-w-2xl mx-auto space-y-4 text-left p-6 rounded-xl bg-white border border-red-200 shadow-2xs">
@@ -6970,7 +6967,7 @@ export default function App() {
                         ⚠️ <strong>Hors-Sujet Méthodologique Majeur (Erreur de Typologie de Plan) :</strong> Le sujet imposé exigeait une prise de position argumentée (<strong>Sujet d'Opinion</strong> : défendre un point de vue avec plan dialectique ou thématique). Or, le candidat a énuméré des <strong>causes et des solutions</strong> (Plan Analytique), commettant un contresens méthodologique radical et une violation directe de la consigne d'écriture.
                       </p>
                       <p className="font-outfit text-xs text-slate-700 leading-relaxed">
-                        Conformément aux directives officielles du <strong>Cadre de Référence de l'Examen Régional du Baccalauréat</strong>, substituer un plan analytique (causes/solutions) à un sujet d'opinion équivaut à un <strong>hors-sujet formel</strong> sanctionné par la note éliminatoire de <strong>0/10</strong>. En application stricte des règlements académiques, tous les critères sont annulés et les parties 1 à 6 sont masquées.
+                        Conformément aux directives officielles, substituer un plan analytique (causes/solutions) à un sujet d'opinion équivaut à un <strong>hors-sujet formel</strong> sanctionné par la note éliminatoire de <strong>0/{formatBaremeNumber(activeBareme.total)}</strong>. En application stricte du barème imposé, tous les critères sont annulés et les parties 1 à 6 sont masquées.
                       </p>
                     </>
                   ) : (
@@ -6979,7 +6976,7 @@ export default function App() {
                         ⚠️ <strong>Constat d'Invalidation Académique (Hors-Sujet Thématique) :</strong> La copie rédigée par le candidat ne traite en aucun point le sujet officiel imposé ou s'écarte complètement de la consigne d'écriture.
                       </p>
                       <p className="font-outfit text-xs text-slate-700 leading-relaxed">
-                        Conformément aux directives officielles du <strong>Cadre de Référence de l'Examen Régional du Baccalauréat</strong>, tout devoir hors-sujet est sanctionné par la note éliminatoire de <strong>0/10</strong>. En application stricte des règlements académiques, cette sanction annule l'évaluation de tous les critères (Consigne, Structure, Arguments, Langue et Lexique). Les parties 1 à 6 sont masquées.
+                        Conformément aux directives officielles, tout devoir hors-sujet est sanctionné par la note éliminatoire de <strong>0/{formatBaremeNumber(activeBareme.total)}</strong>. En application stricte du barème imposé, cette sanction annule l'évaluation de tous les critères. Les parties 1 à 6 sont masquées.
                       </p>
                     </>
                   )}
@@ -6995,7 +6992,7 @@ export default function App() {
             </div>
           ) : (
             <>
-              {/* Notification didactique spéciale si non-respect de la question du sujet (note sanctionnée à 2/10) */}
+              {/* Notification didactique spéciale si non-respect de la question du sujet (note sanctionnée à 20% max) */}
               {isQuestionDeviation && (
                 <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-rose-50/95 border-2 border-rose-500 shadow-xs">
                   <div className="flex items-start gap-3.5">
@@ -7004,23 +7001,23 @@ export default function App() {
                     </div>
                     <div className="space-y-1">
                       <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-rose-700 text-white rounded-full text-[11px] font-black uppercase tracking-wider shadow-2xs">
-                        Déviation de Consigne : Note Sanctionnée à 2/10
+                        Déviation de Consigne : Note Sanctionnée à {formatBaremeNumber(Math.round(activeBareme.total * 0.2 * 4) / 4)}/{formatBaremeNumber(activeBareme.total)} Max
                       </div>
                       <h4 className="text-base sm:text-lg font-bold text-rose-950 font-cinzel">
                         Règle Officielle d'Évaluation : Non-Réponse à la Question du Sujet
                       </h4>
                       <p className="text-xs sm:text-sm text-rose-900 leading-relaxed font-outfit">
-                        La copie ne répond pas à 100 % à la <strong>question directrice précise imposée au candidat</strong>. L'élève a esquivé la problématique posée ou omis des concepts clés formulés dans la consigne (ex. tentative de prise de position inachevée ou omission complète de la réflexion sur l'autonomie et la création artistique).
+                        La copie ne répond pas à 100 % à la <strong>question directrice précise imposée au candidat</strong>. L'élève a esquivé la problématique posée ou omis des concepts clés formulés dans la consigne.
                       </p>
                       <p className="text-xs text-rose-800 leading-relaxed font-outfit pt-1">
-                        📜 <strong>Décision de la Commission :</strong> L'accumulation de connecteurs logiques ou de phrases types ne remplace pas le traitement exact de la question posée. Le critère <em>Consigne</em> est lourdement sanctionné à <strong>{scores.c}/2.0</strong> et la note globale est <strong>strictement bloquée à {scores.total}/10 maximum</strong>.
+                        📜 <strong>Décision de la Commission :</strong> L'accumulation de connecteurs logiques ou de phrases types ne remplace pas le traitement exact de la question posée. La note globale est <strong>strictement bloquée à {scores.total}/{formatBaremeNumber(activeBareme.total)} maximum</strong>.
                       </p>
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* Notification didactique spéciale si absence de conclusion (note plafonnée à 5/10) */}
+              {/* Notification didactique spéciale si absence de conclusion (note plafonnée à 50%) */}
               {isSansConclusion && (
                 <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-amber-50/95 border-2 border-amber-500 shadow-xs">
                   <div className="flex items-start gap-3.5">
@@ -7029,23 +7026,23 @@ export default function App() {
                     </div>
                     <div className="space-y-1">
                       <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-700 text-white rounded-full text-[11px] font-black uppercase tracking-wider shadow-2xs">
-                        Absence de Conclusion : Note Plafonnée à 5/10 Max
+                        Absence de Conclusion : Note Plafonnée à {formatBaremeNumber(Math.round(activeBareme.total * 0.5 * 4) / 4)}/{formatBaremeNumber(activeBareme.total)} Max
                       </div>
                       <h4 className="text-base sm:text-lg font-bold text-amber-950 font-cinzel">
-                        Règle Méthodologique Officielle : Note Globale Plafonnée à {scores.total}/10
+                        Règle Méthodologique Officielle : Note Globale Plafonnée à {scores.total}/{formatBaremeNumber(activeBareme.total)}
                       </h4>
                       <p className="text-xs sm:text-sm text-amber-900 leading-relaxed font-outfit">
                         Le devoir présente une introduction et un développement argumenté, mais <strong>aucune conclusion n'est détectée</strong> pour clore le sujet et dresser le bilan synthétique.
                       </p>
                       <p className="text-xs text-amber-800 leading-relaxed font-outfit pt-1">
-                        📜 <strong>Décision de la Commission :</strong> Même si l'élève présente une excellente copie avec une bonne introduction et des arguments solides, l'absence de conclusion prive le texte de son achèvement logique. La note globale <strong>ne doit pas dépasser 5/10</strong> (Structure sanctionnée à <strong>{scores.s}/2</strong> et note globale plafonnée à {scores.total}/10).
+                        📜 <strong>Décision de la Commission :</strong> Même si l'élève présente une excellente copie avec une bonne introduction et des arguments solides, l'absence de conclusion prive le texte de son achèvement logique. La note globale <strong>ne doit pas dépasser {formatBaremeNumber(Math.round(activeBareme.total * 0.5 * 4) / 4)}/{formatBaremeNumber(activeBareme.total)}</strong> (plafonnée à {scores.total}/{formatBaremeNumber(activeBareme.total)}).
                       </p>
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* Notification didactique spéciale si attaque directe sans introduction (note plafonnée à 5/10) */}
+              {/* Notification didactique spéciale si attaque directe sans introduction (note plafonnée à 50%) */}
               {isDirectStart && (
                 <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-amber-50/95 border-2 border-amber-500 shadow-xs">
                   <div className="flex items-start gap-3.5">
@@ -7054,106 +7051,145 @@ export default function App() {
                     </div>
                     <div className="space-y-1">
                       <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-700 text-white rounded-full text-[11px] font-black uppercase tracking-wider shadow-2xs">
-                        Attaque Directe sans Introduction : Note Plafonnée à 5/10 Max
+                        Attaque Directe sans Introduction : Note Plafonnée à {formatBaremeNumber(Math.round(activeBareme.total * 0.5 * 4) / 4)}/{formatBaremeNumber(activeBareme.total)} Max
                       </div>
                       <h4 className="text-base sm:text-lg font-bold text-amber-950 font-cinzel">
-                        Règle Méthodologique Officielle : Note Globale Plafonnée à {scores.total}/10
+                        Règle Méthodologique Officielle : Note Globale Plafonnée à {scores.total}/{formatBaremeNumber(activeBareme.total)}
                       </h4>
                       <p className="text-xs sm:text-sm text-amber-900 leading-relaxed font-outfit">
                         L'élève a commencé directement par son point de vue personnel (<em>« Personnellement / Pour ma part / De ma part / Pour moi... »</em>) sans introduction préalable (omission de l'amorce et de la problématique).
                       </p>
                       <p className="text-xs text-amber-800 leading-relaxed font-outfit pt-1">
-                        📜 <strong>Décision de la Commission :</strong> Le devoir comportant un développement et une conclusion rédigée, la sanction éliminatoire de 0/10 est écartée. Toutefois, la Structure est sanctionnée à <strong>{scores.s}/2</strong> et la note globale ne peut dépasser <strong>5/10</strong> (la somme totale des 5 critères est plafonnée à {scores.total}/10).
+                        📜 <strong>Décision de la Commission :</strong> Le devoir comportant un développement et une conclusion rédigée, la sanction éliminatoire de 0/{formatBaremeNumber(activeBareme.total)} est écartée. Toutefois, la note globale ne peut dépasser <strong>{formatBaremeNumber(Math.round(activeBareme.total * 0.5 * 4) / 4)}/{formatBaremeNumber(activeBareme.total)}</strong> (somme des critères plafonnée à {scores.total}/{formatBaremeNumber(activeBareme.total)}).
                       </p>
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* 1. Grille Officielle 10 Points */}
+              {/* 1. Grille Officielle Dynamique (appliquée à 100 % selon le barème du sujet) */}
               <div className="mb-8">
                 <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
                   <h3 className="font-outfit text-sm font-bold text-slate-900 uppercase flex items-center gap-2">
-                    <span className="w-1.5 h-4 bg-[#c5221f] rounded-full inline-block"></span> 1. Détail de la Grille Officielle (10 Points)
+                    <span className="w-1.5 h-4 bg-[#c5221f] rounded-full inline-block"></span> 1. Détail de la Grille {activeBareme.isCustom ? 'Imposée par le Sujet' : 'Officielle'} ({formatBaremeNumber(activeBareme.total)} Points)
                   </h3>
                   <span className="text-[11px] font-bold text-slate-500">
-                    Moyennes de référence : Consigne 1.0/2 • Structure 1.0/2 • Arguments 1.0/2 • Langue 1.25/2.5 • Lexique 0.75/1.5
+                    Moyennes de référence :{' '}
+                    {activeBareme.criteria
+                      .map((c) => `${c.label} ${formatBaremeNumber(Math.round(c.maxPoints * 0.5 * 100) / 100)}/${formatBaremeNumber(c.maxPoints)}`)
+                      .join(' • ')}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                  {/* Consigne (max 2.0, moyenne 1.0) */}
-                  <div className={`p-3.5 rounded-xl border text-center transition-all ${isQuestionDeviation ? 'border-rose-600 bg-rose-100/90 text-rose-950 ring-2 ring-rose-500/50 shadow-xs' : scores.c < 1.0 ? 'border-red-500 bg-red-50/90 text-red-950 ring-2 ring-red-400/50 shadow-xs' : 'bg-slate-50 border-slate-200'}`}>
-                    <span className={`text-[10px] font-extrabold uppercase tracking-wider block ${isQuestionDeviation ? 'text-rose-900 font-black' : scores.c < 1.0 ? 'text-red-700 font-black' : 'text-slate-500'}`}>Consigne</span>
-                    <span id="v1" className={`text-xl font-black font-mono block my-0.5 ${isQuestionDeviation ? 'text-rose-700 font-black' : scores.c < 1.0 ? 'text-red-600 font-black' : 'text-slate-900'}`}>{scores.c}</span>
-                    <span className={`text-[10px] font-bold block ${isQuestionDeviation ? 'text-rose-700 font-extrabold' : scores.c < 1.0 ? 'text-red-600 font-extrabold' : 'text-slate-400'}`}>/ 2.0</span>
-                    {isQuestionDeviation ? (
-                      <span className="text-[9px] font-black text-rose-900 bg-rose-200 border border-rose-400 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">⚠️ Question éludée (0.25/2 max)</span>
-                    ) : scores.c < 1.0 ? (
-                      <span className="text-[9px] font-black text-red-700 bg-red-100 border border-red-300 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">⚠️ Sous la moyenne</span>
-                    ) : (
-                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">✓ Conforme</span>
-                    )}
-                  </div>
-
-                  {/* Structure (max 2.0, moyenne 1.0) */}
-                  <div className={`p-3.5 rounded-xl border text-center transition-all ${isSansConclusion || isDirectStart ? 'border-amber-600 bg-amber-100/90 text-amber-950 ring-2 ring-amber-500/50 shadow-xs' : scores.s <= 0.75 ? 'border-amber-500 bg-amber-50/90 text-amber-950 ring-2 ring-amber-400/50 shadow-xs' : scores.s < 1.0 ? 'border-red-500 bg-red-50/90 text-red-950 ring-2 ring-red-400/50 shadow-xs' : 'bg-slate-50 border-slate-200'}`}>
-                    <span className={`text-[10px] font-extrabold uppercase tracking-wider block ${isSansConclusion || isDirectStart || scores.s <= 0.75 ? 'text-amber-800 font-black' : scores.s < 1.0 ? 'text-red-700 font-black' : 'text-slate-500'}`}>Structure</span>
-                    <span id="v2" className={`text-xl font-black font-mono block my-0.5 ${isSansConclusion || isDirectStart || scores.s <= 0.75 ? 'text-amber-700 font-black' : scores.s < 1.0 ? 'text-red-600 font-black' : 'text-slate-900'}`}>{scores.s}</span>
-                    <span className={`text-[10px] font-bold block ${isSansConclusion || isDirectStart || scores.s <= 0.75 ? 'text-amber-700 font-extrabold' : scores.s < 1.0 ? 'text-red-600 font-extrabold' : 'text-slate-400'}`}>/ 2.0</span>
-                    {isSansConclusion ? (
-                      <span className="text-[9px] font-black text-amber-900 bg-amber-200 border border-amber-400 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">⚠️ Sans conclusion (0.5/2 max)</span>
-                    ) : isDirectStart ? (
-                      <span className="text-[9px] font-black text-amber-900 bg-amber-200 border border-amber-400 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">⚠️ Sans intro (0.5/2 max)</span>
-                    ) : scores.s <= 0.75 ? (
-                      <span className="text-[9px] font-black text-amber-900 bg-amber-200 border border-amber-400 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">⚠️ Amorce défaillante (0.75/2)</span>
-                    ) : scores.s < 1.0 ? (
-                      <span className="text-[9px] font-black text-red-700 bg-red-100 border border-red-300 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">⚠️ Sous la moyenne</span>
-                    ) : (
-                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">✓ Conforme</span>
-                    )}
-                    <span className="text-[9px] font-bold text-blue-700 bg-blue-50/90 px-1.5 py-0.5 rounded-md uppercase block mt-1 border border-blue-200">
-                      🔗 {logicalConnectorsStats.count} lien{logicalConnectorsStats.count > 1 ? 's' : ''} en couleur
-                    </span>
-                    <span className="text-[8px] font-extrabold text-blue-600 uppercase tracking-tighter block mt-0.5">
-                      Pris en considération
-                    </span>
-                  </div>
-
-                  {/* Arguments (max 2.0, moyenne 1.0) */}
-                  <div className={`p-3.5 rounded-xl border text-center transition-all ${scores.a < 1.0 ? 'border-red-500 bg-red-50/90 text-red-950 ring-2 ring-red-400/50 shadow-xs' : 'bg-slate-50 border-slate-200'}`}>
-                    <span className={`text-[10px] font-extrabold uppercase tracking-wider block ${scores.a < 1.0 ? 'text-red-700 font-black' : 'text-slate-500'}`}>Arguments</span>
-                    <span id="v3" className={`text-xl font-black font-mono block my-0.5 ${scores.a < 1.0 ? 'text-red-600 font-black' : 'text-slate-900'}`}>{scores.a}</span>
-                    <span className={`text-[10px] font-bold block ${scores.a < 1.0 ? 'text-red-600 font-extrabold' : 'text-slate-400'}`}>/ 2.0</span>
-                    {scores.a < 1.0 ? (
-                      <span className="text-[9px] font-black text-red-700 bg-red-100 border border-red-300 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">⚠️ Sous la moyenne</span>
-                    ) : (
-                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">✓ Conforme</span>
-                    )}
-                  </div>
-
-                  {/* Langue (max 2.5, moyenne 1.25) */}
-                  <div className={`p-3.5 rounded-xl border text-center transition-all ${scores.l < 1.25 ? 'border-red-500 bg-red-50/90 text-red-950 ring-2 ring-red-400/50 shadow-xs' : 'bg-slate-50 border-slate-200'}`}>
-                    <span className={`text-[10px] font-extrabold uppercase tracking-wider block ${scores.l < 1.25 ? 'text-red-700 font-black' : 'text-slate-500'}`}>Langue</span>
-                    <span id="v4" className={`text-xl font-black font-mono block my-0.5 ${scores.l < 1.25 ? 'text-red-600 font-black' : 'text-slate-900'}`}>{scores.l}</span>
-                    <span className={`text-[10px] font-bold block ${scores.l < 1.25 ? 'text-red-600 font-extrabold' : 'text-slate-400'}`}>/ 2.5</span>
-                    {scores.l < 1.25 ? (
-                      <span className="text-[9px] font-black text-red-700 bg-red-100 border border-red-300 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">⚠️ Sous la moyenne</span>
-                    ) : (
-                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">✓ Conforme</span>
-                    )}
-                  </div>
-
-                  {/* Lexique (max 1.5, moyenne 0.75) */}
-                  <div className={`p-3.5 rounded-xl border text-center transition-all col-span-2 sm:col-span-1 ${scores.x < 0.75 ? 'border-red-500 bg-red-50/90 text-red-950 ring-2 ring-red-400/50 shadow-xs' : 'bg-slate-50 border-slate-200'}`}>
-                    <span className={`text-[10px] font-extrabold uppercase tracking-wider block ${scores.x < 0.75 ? 'text-red-700 font-black' : 'text-slate-500'}`}>Lexique</span>
-                    <span id="v5" className={`text-xl font-black font-mono block my-0.5 ${scores.x < 0.75 ? 'text-red-600 font-black' : 'text-slate-900'}`}>{scores.x}</span>
-                    <span className={`text-[10px] font-bold block ${scores.x < 0.75 ? 'text-red-600 font-extrabold' : 'text-slate-400'}`}>/ 1.5</span>
-                    {scores.x < 0.75 ? (
-                      <span className="text-[9px] font-black text-red-700 bg-red-100 border border-red-300 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">⚠️ Sous la moyenne</span>
-                    ) : (
-                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md uppercase block mt-1.5">✓ Conforme</span>
-                    )}
-                  </div>
+                <div
+                  className={`grid gap-3 ${
+                    (criterionScores.length || activeBareme.criteria.length) <= 3
+                      ? 'grid-cols-1 sm:grid-cols-3'
+                      : (criterionScores.length || activeBareme.criteria.length) === 4
+                      ? 'grid-cols-2 sm:grid-cols-4'
+                      : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+                  }`}
+                >
+                  {(criterionScores.length > 0
+                    ? criterionScores
+                    : activeBareme.criteria.map((c, idx): CriterionScoreResult => ({
+                        id: c.id,
+                        label: c.label,
+                        score: [scores.c, scores.s, scores.a, scores.l, scores.x][idx] ?? 0,
+                        maxPoints: c.maxPoints,
+                      }))
+                  ).map((crit, idx) => {
+                    const halfPoint = crit.maxPoints * 0.5;
+                    const isBelowHalf = crit.score < halfPoint;
+                    const isStruct = /structure|coh|organis/i.test(crit.label);
+                    const isConsigne = /consigne|sujet|conformit/i.test(crit.label);
+                    const domId = idx < 5 ? `v${idx + 1}` : undefined;
+                    return (
+                      <div
+                        key={crit.id}
+                        title={crit.justification || crit.label}
+                        className={`p-3.5 rounded-xl border text-center transition-all flex flex-col justify-between ${
+                          isConsigne && isQuestionDeviation
+                            ? 'border-rose-600 bg-rose-100/90 text-rose-950 ring-2 ring-rose-500/50 shadow-xs'
+                            : isStruct && (isSansConclusion || isDirectStart)
+                            ? 'border-amber-600 bg-amber-100/90 text-amber-950 ring-2 ring-amber-500/50 shadow-xs'
+                            : isBelowHalf
+                            ? 'border-red-500 bg-red-50/90 text-red-950 ring-2 ring-red-400/50 shadow-xs'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div>
+                          <span
+                            className={`text-[10px] font-extrabold uppercase tracking-wider block leading-snug ${
+                              isConsigne && isQuestionDeviation
+                                ? 'text-rose-900 font-black'
+                                : isStruct && (isSansConclusion || isDirectStart)
+                                ? 'text-amber-800 font-black'
+                                : isBelowHalf
+                                ? 'text-red-700 font-black'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {crit.label}
+                          </span>
+                          <span
+                            id={domId}
+                            className={`text-xl font-black font-mono block my-0.5 ${
+                              isConsigne && isQuestionDeviation
+                                ? 'text-rose-700 font-black'
+                                : isStruct && (isSansConclusion || isDirectStart)
+                                ? 'text-amber-700 font-black'
+                                : isBelowHalf
+                                ? 'text-red-600 font-black'
+                                : 'text-slate-900'
+                            }`}
+                          >
+                            {formatBaremeNumber(crit.score)}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold block ${
+                              isConsigne && isQuestionDeviation
+                                ? 'text-rose-700 font-extrabold'
+                                : isStruct && (isSansConclusion || isDirectStart)
+                                ? 'text-amber-700 font-extrabold'
+                                : isBelowHalf
+                                ? 'text-red-600 font-extrabold'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            / {formatBaremeNumber(crit.maxPoints)}
+                          </span>
+                        </div>
+                        <div className="mt-1.5">
+                          {isConsigne && isQuestionDeviation ? (
+                            <span className="text-[9px] font-black text-rose-900 bg-rose-200 border border-rose-400 px-1.5 py-0.5 rounded-md uppercase block">
+                              ⚠️ Question éludée
+                            </span>
+                          ) : isStruct && isSansConclusion ? (
+                            <span className="text-[9px] font-black text-amber-900 bg-amber-200 border border-amber-400 px-1.5 py-0.5 rounded-md uppercase block">
+                              ⚠️ Sans conclusion
+                            </span>
+                          ) : isStruct && isDirectStart ? (
+                            <span className="text-[9px] font-black text-amber-900 bg-amber-200 border border-amber-400 px-1.5 py-0.5 rounded-md uppercase block">
+                              ⚠️ Sans intro
+                            </span>
+                          ) : isBelowHalf ? (
+                            <span className="text-[9px] font-black text-red-700 bg-red-100 border border-red-300 px-1.5 py-0.5 rounded-md uppercase block">
+                              ⚠️ Sous la moyenne
+                            </span>
+                          ) : (
+                            <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md uppercase block">
+                              ✓ Conforme
+                            </span>
+                          )}
+                          {isStruct && (
+                            <span className="text-[9px] font-bold text-blue-700 bg-blue-50/90 px-1.5 py-0.5 rounded-md uppercase block mt-1 border border-blue-200">
+                              🔗 {logicalConnectorsStats.count} lien{logicalConnectorsStats.count > 1 ? 's' : ''} en couleur
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* 1.bis Indicateur Didactique de l'Armature Logique (Liens Logiques en Couleurs & Cohérence de Structure) */}
@@ -8416,7 +8452,7 @@ export default function App() {
         getAuthHeaders={buildAuthHeaders}
         onClose={() => setScannerTarget(null)}
         onSessionExpired={(msg) => forceLockSession(msg)}
-        onTextExtracted={(extractedText, insertMode) => {
+        onTextExtracted={(extractedText, insertMode, extractedBareme) => {
           if (scannerTarget === 'teacher') {
             setTeacherConsigne(extractedText);
             setTeacherScanNotice('Consigne scannée et insérée automatiquement ! Le thème se détecte automatiquement.');
@@ -8437,10 +8473,21 @@ export default function App() {
             setSujet(extractedText);
             setActiveSubjectItem(null);
             setIsSubjectValidated(false);
-            setStudentScanNotice(
-              'Sujet scanné et inséré automatiquement ! Vérifiez le texte si besoin puis cliquez sur « Valider le sujet ».'
-            );
-            setTimeout(() => setStudentScanNotice(null), 8000);
+            const resolvedBareme = extractedBareme || parseBaremeFromSubjectText(extractedText);
+            if (resolvedBareme && resolvedBareme.criteria.length > 0) {
+              setActiveBareme(resolvedBareme);
+              setCriterionScores([]);
+              setStudentScanNotice(
+                `Sujet et barème imposé (/${formatBaremeNumber(resolvedBareme.total)} pts • ${resolvedBareme.criteria.length} critères) détectés et appliqués automatiquement ! Vérifiez le texte puis cliquez sur « Valider le sujet ».`
+              );
+            } else {
+              setActiveBareme(DEFAULT_BAREME);
+              setCriterionScores([]);
+              setStudentScanNotice(
+                'Sujet scanné et inséré automatiquement ! Vérifiez le texte si besoin puis cliquez sur « Valider le sujet ».'
+              );
+            }
+            setTimeout(() => setStudentScanNotice(null), 10000);
           }
         }}
       />
@@ -8513,7 +8560,10 @@ export default function App() {
             {(viewingArchiveItem?.score || scores.total) && (
               <div className="duplex-score-box">
                 <span>
-                  Évaluation Pédagogique Officielle : Note globale attribuée : <strong>{viewingArchiveItem ? viewingArchiveItem.score : scores.total} / 10</strong>{' '}
+                  Évaluation Pédagogique Officielle : Note globale attribuée :{' '}
+                  <strong>
+                    {viewingArchiveItem ? `${viewingArchiveItem.score} / 10` : `${scores.total} / ${formatBaremeNumber(activeBareme.total)}`}
+                  </strong>{' '}
                   {!viewingArchiveItem && mentionInfo.label ? `(${mentionInfo.label})` : ''}
                 </span>
               </div>
