@@ -927,7 +927,14 @@ export default function App() {
     });
 
     const pushIfNew = (item: RegionalSubject, forceTeacherSource = false) => {
-      if (!item || !item.id || deletedIds.has(item.id) || activeById.has(item.id)) return;
+      if (!item || !item.id || deletedIds.has(item.id)) return;
+      const existing = activeById.get(item.id);
+      if (existing) {
+        if (!existing.bareme && item.bareme) {
+          activeById.set(item.id, { ...existing, bareme: item.bareme });
+        }
+        return;
+      }
       activeById.set(item.id, forceTeacherSource ? { ...item, sourceEnseignant: true } : item);
       orderedIds.push(item.id);
     };
@@ -1647,6 +1654,13 @@ export default function App() {
     if (isFirebaseTeacherAdmin(auth.currentUser)) {
       try {
         savedToCloud = await saveTeacherSubjectToFirestore(updatedSub);
+        if (savedToCloud) {
+          firestoreSubjectsRef.current = [
+            updatedSub,
+            ...firestoreSubjectsRef.current.filter((s) => s.id !== targetId),
+          ];
+          writeCloudCacheSubjects(firestoreSubjectsRef.current);
+        }
       } catch (cloudErr: any) {
         console.error('Erreur sauvegarde Firestore:', cloudErr);
         cloudErrorMsg = cloudErr?.message || 'Échec de l’écriture dans Firebase Firestore.';
@@ -8352,18 +8366,64 @@ export default function App() {
                       </button>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {teacherBareme.criteria.map((crit) => (
+                      {teacherBareme.criteria.map((crit, cIdx) => (
                         <span
                           key={crit.id}
-                          className="px-2.5 py-1 rounded-full bg-white border border-teal-200 text-[11px] font-bold text-slate-800 shadow-2xs"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-teal-200 text-[11px] font-bold text-slate-800 shadow-2xs"
                         >
-                          {crit.label}{' '}
-                          <strong className="text-teal-700">{formatBaremeNumber(crit.maxPoints)}pt</strong>
+                          <span>{crit.label}</span>
+                          <input
+                            type="number"
+                            step="0.25"
+                            min="0.25"
+                            max="40"
+                            value={crit.maxPoints}
+                            aria-label={`Points pour ${crit.label}`}
+                            onChange={(ev) => {
+                              const nextPts = parseFloat(ev.target.value);
+                              if (!Number.isFinite(nextPts) || nextPts <= 0 || nextPts > 40) return;
+                              const nextCriteria = teacherBareme.criteria.map((itemCrit, i) =>
+                                i === cIdx ? { ...itemCrit, maxPoints: Math.round(nextPts * 100) / 100 } : itemCrit
+                              );
+                              const nextTotal = Math.round(nextCriteria.reduce((acc, itemCrit) => acc + itemCrit.maxPoints, 0) * 100) / 100;
+                              const updatedBareme: GradingBareme = {
+                                ...teacherBareme,
+                                total: nextTotal,
+                                criteria: nextCriteria,
+                              };
+                              setTeacherBareme(updatedBareme);
+                              setActiveBareme(updatedBareme);
+                              setCriterionScores([]);
+                            }}
+                            className="w-12 px-1 py-0.5 text-center rounded bg-teal-50 border border-teal-300 text-[11px] font-extrabold text-teal-800 outline-none focus:border-teal-600"
+                          />
+                          <span className="text-[10px] text-teal-700 font-bold">pt</span>
+                          {teacherBareme.criteria.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextCriteria = teacherBareme.criteria.filter((_, i) => i !== cIdx);
+                                const nextTotal = Math.round(nextCriteria.reduce((acc, itemCrit) => acc + itemCrit.maxPoints, 0) * 100) / 100;
+                                const updatedBareme: GradingBareme = {
+                                  ...teacherBareme,
+                                  total: nextTotal,
+                                  criteria: nextCriteria,
+                                };
+                                setTeacherBareme(updatedBareme);
+                                setActiveBareme(updatedBareme);
+                                setCriterionScores([]);
+                              }}
+                              className="text-slate-400 hover:text-red-600 transition cursor-pointer"
+                              title="Retirer ce critère"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
                         </span>
                       ))}
                     </div>
                     <p className="text-[11px] text-teal-800 font-medium">
-                      La barre de critères a été mise à jour automatiquement. Ce barème sera conservé avec le sujet pour tous les élèves.
+                      La barre de critères a été mise à jour automatiquement (vous pouvez ajuster un nombre de points si besoin). Ce barème sera conservé avec le sujet pour tous les élèves.
                     </p>
                   </div>
                 ) : (
