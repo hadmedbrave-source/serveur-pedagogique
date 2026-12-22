@@ -2055,29 +2055,29 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         if (selectedPlan === 'DIALECTIQUE') {
           pairs = [
             {
-              titleA: 'Variante 1 : « Amorce Soutenue & Confrontation Claire »',
-              descA: 'Accroche cultivée, opposition nuancée des deux thèses et problématique dialectique (sans exemple).',
-              textA: `Nul ne peut nier que la question ${contractPreposition('de', theme)} occupe aujourd'hui une place prépondérante au sein de notre société. Si certains estiment que ${t1}, d'autres, en revanche, soutiennent le contraire en affirmant que ${t2}. Dès lors, ${qCentral} ? Pour y répondre, nous examinerons d'abord la première thèse avant d'en nuancer la portée.`,
-              titleB: 'Variante 2 : « Constat Actuel & Débat Nuancé »',
-              descB: 'Ouverture réflexive, double point de vue équilibré et annonce structurée du plan.',
+              titleA: 'Claire & Simple : Amorce Soignée & Contexte Précis',
+              descA: 'Style clair et naturel : bonne amorce, contextualisation précise et confrontation simple des deux avis.',
+              textA: `Nul ne peut nier que la question ${contractPreposition('de', theme)} occupe aujourd'hui une place importante dans notre société. En effet, ce sujet suscite de nombreuses discussions dans la vie quotidienne. Si certains pensent que ${t1}, d'autres estiment au contraire que ${t2}. Dès lors, ${qCentral} ? Nous examinerons d'abord le premier avis avant d'étudier le point de vue opposé.`,
+              titleB: 'Soutenue & Enrichie : Constat Actuel & Débat Nuancé',
+              descB: 'Ouverture réflexive plus soutenue, double point de vue équilibré et annonce structurée du plan.',
               textB: `Force est de constater qu'à l'heure actuelle, la problématique ${contractPreposition('de', theme)} s'impose au cœur des préoccupations contemporaines. D'un côté, nombreux sont ceux qui affirment que ${t1} ; d'un autre côté, certains rappellent au contraire que ${t2}. On peut alors se demander : ${qCentral} ? Nous analyserons successivement ces deux points de vue.`,
             },
             {
-              titleA: 'Variante 3 : « Enjeu Majeur & Nuance Dialectique »',
-              descA: 'Entrée valorisante mettant en lumière la confrontation des avis sans aucun exemple.',
-              textA: `Il est indéniable que ${theme} constitue l'un des enjeux majeurs de notre époque. Tandis que les uns considèrent que ${t1}, d'autres nuancent cette position et jugent plutôt que ${t2}. Face à cette divergence, ${qCentral} ? Nous étudierons dans un premier temps les arguments favorables à cette thèse, puis nous en montrerons les limites.`,
-              titleB: 'Variante 4 : « Regard Réflexif & Problématique Ouverte »',
+              titleA: 'Claire & Simple : Enjeu Actuel & Débat Clair',
+              descA: 'Phrases fluides et faciles à retenir avec une bonne amorce et une opposition claire.',
+              textA: `Il est indéniable que ${theme} représente aujourd'hui un sujet essentiel pour chacun de nous. Pourtant, cette réalité ne fait pas l'unanimité. Tandis que les uns pensent que ${t1}, d'autres jugent plutôt que ${t2}. Face à ces deux avis, ${qCentral} ? Nous verrons d'abord les arguments en faveur de la première idée, puis ceux qui la nuancent.`,
+              titleB: 'Soutenue & Enrichie : Regard Réflexif & Problématique Ouverte',
               descB: 'Formulation cultivée préparant avec élégance les deux axes du développement.',
-              textB: `Depuis toujours — et plus encore dans le monde d'aujourd'hui —, la question ${contractPreposition('de', theme)} ne cesse de susciter de profondes réflexions. Ce sujet divise les opinions : pour les uns, ${t1}, alors que pour les autres, ${t2}. On est donc en droit de se demander : ${qCentral} ?`,
+              textB: `Depuis toujours — et plus encore dans le monde d'aujourd'hui —, la question ${contractPreposition('de', theme)} ne cesse de susciter de profondes réflexions. Ce sujet divise les opinions : pour les uns, ${t1}, alors que pour les autres, ${t2}. On est donc en droit de se demander : ${qCentral} ? Nous étudierons successivement ces deux positions.`,
             },
             {
-              titleA: 'Variante 5 : « Dimension Sociale & Annonce Complète »',
-              descA: 'Introduction complète, soutenue et parfaitement structurée.',
-              textA: `Au cœur de la vie en société, ${theme} soulève des interrogations essentielles qui méritent toute notre attention. Bien que plusieurs personnes défendent fermement l'idée que ${t1}, un autre courant d'opinion souligne que ${t2}. Dès lors, ${qCentral} ? Nous présenterons d'abord les raisons qui soutiennent la première position, avant d'examiner les arguments opposés.`,
-              titleB: 'Variante 6 : « Synthèse Cultivée & Transition Fluide »',
+              titleA: 'Claire & Simple : Regard Actuel & Plan Facile à Suivre',
+              descA: 'Introduction complète, fluide et naturelle, sans lourdeur ni exemple.',
+              textA: `Aujourd'hui, ${theme} est une question qui touche directement notre vie en société. Cependant, les avis restent très partagés sur ce sujet. D'un côté, plusieurs personnes affirment que ${t1} ; d'un autre côté, d'autres rappellent que ${t2}. Comment alors se positionner : ${qCentral} ? Nous présenterons d'abord la première thèse, puis nous analyserons ses limites.`,
+              titleB: 'Soutenue & Enrichie : Synthèse Cultivée & Transition Fluide',
               descB: isTroncCommun
-                ? 'Style soigné niveau Tronc Commun avec confrontation claire des deux thèses.'
-                : 'Style soigné niveau 1ère Bac avec confrontation claire des deux thèses.',
+                ? 'Style soutenu niveau Tronc Commun avec confrontation claire des deux thèses.'
+                : 'Style soutenu niveau 1ère Bac avec confrontation claire des deux thèses.',
               textB: `Dans une société en constante évolution, la question ${contractPreposition('de', theme)} apparaît comme un débat incontournable. Alors qu'une partie de l'opinion affirme que ${t1}, d'autres estiment au contraire que ${t2}. Dans quelle mesure faut-il partager l'un ou l'autre de ces points de vue ? C'est ce que nous analyserons à travers deux axes complémentaires.`,
             },
           ];
@@ -2086,29 +2086,29 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           const qSimple = cleanQuestionSentence(currentQuestionSimple);
           pairs = [
             {
-              titleA: 'Variante 1 : « Amorce Soutenue & Prise de Position Ferme »',
-              descA: 'Accroche cultivée suivie d\'une thèse personnelle assumée (sans exemple).',
-              textA: `Nul ne peut nier que la question ${contractPreposition('de', theme)} occupe aujourd'hui une place prépondérante au sein de notre société. Pour ma part, je suis convaincu que ${avis}. Dès lors, ${qSimple} ? C'est ce que nous allons démontrer à travers deux arguments essentiels.`,
-              titleB: 'Variante 2 : « Constat Actuel & Conviction Assumée »',
-              descB: 'Formulation soignée et directe adaptée au plan simple.',
-              textB: `Force est de constater qu'à l'heure actuelle, la problématique ${contractPreposition('de', theme)} suscite une réflexion incontournable. En ce qui me concerne, j'estime à juste titre que ${avis}. Dès lors, ${qSimple} ?`,
+              titleA: 'Claire & Simple : Amorce Soignée & Avis Direct',
+              descA: 'Style clair et naturel : bonne amorce, contextualisation simple et prise de position nette.',
+              textA: `Nul ne peut nier que la question ${contractPreposition('de', theme)} occupe aujourd'hui une place importante dans notre société. Ce sujet concerne directement notre quotidien et mérite une réflexion attentive. Pour ma part, je pense clairement que ${avis}. Dès lors, ${qSimple} ? C'est ce que nous allons montrer à travers deux arguments précis.`,
+              titleB: 'Soutenue & Enrichie : Constat Actuel & Conviction Assumée',
+              descB: 'Formulation plus soutenue et valorisante adaptée au plan simple.',
+              textB: `Force est de constater qu'à l'heure actuelle, la problématique ${contractPreposition('de', theme)} suscite une réflexion incontournable. En ce qui me concerne, j'estime à juste titre que ${avis}. Dès lors, ${qSimple} ? Nous justifierons cette position à travers deux axes complémentaires.`,
             },
             {
-              titleA: 'Variante 3 : « Enjeu Majeur & Position Claire »',
-              descA: 'Amorce valorisante suivie d\'une prise de position nette et d\'une question justificative.',
-              textA: `Il est indéniable que ${theme} constitue l'un des sujets majeurs de notre époque. Personnellement, je partage pleinement l'idée selon laquelle ${avis}. Sur quels arguments solides cette conviction repose-t-elle ?`,
-              titleB: 'Variante 4 : « Regard Actuel & Annonce des Arguments »',
-              descB: 'Introduction complète qui annonce clairement la démarche argumentative.',
-              textB: `Depuis toujours — et plus encore aujourd'hui —, la question ${contractPreposition('de', theme)} mérite une attention particulière. À mon sens, il est évident que ${avis}. On peut alors se demander : ${qSimple} ?`,
+              titleA: 'Claire & Simple : Enjeu Actuel & Position Claire',
+              descA: 'Bonne amorce accessible suivie d\'un contexte simple et d\'une position assumée.',
+              textA: `Il est indéniable que ${theme} constitue aujourd'hui un sujet essentiel. Face aux défis de notre époque, il est nécessaire de prendre position clairement. Personnellement, je partage l'idée que ${avis}. Sur quels arguments repose ce point de vue ? C'est ce que nous allons expliquer dans les paragraphes suivants.`,
+              titleB: 'Soutenue & Enrichie : Regard Actuel & Annonce Structurée',
+              descB: 'Introduction soutenue qui annonce clairement la démarche argumentative.',
+              textB: `Depuis toujours — et plus encore aujourd'hui —, la question ${contractPreposition('de', theme)} mérite une attention particulière. À mon sens, il est évident que ${avis}. On peut alors se demander : ${qSimple} ? Nous développerons les raisons essentielles qui fondent cette conviction.`,
             },
             {
-              titleA: 'Variante 5 : « Introduction Complète avec Plan Simple »',
-              descA: 'Inclut l\'annonce des deux axes convergents sans aucun exemple.',
-              textA: `Au cœur de la vie en société, ${theme} impose une réflexion lucide et responsable. Face à ce constat, mon point de vue est sans équivoque : je soutiens que ${avis}. Pour quelles raisons cette position s'impose-t-elle ? Nous montrerons d'abord que ${currentArg1Simple}, avant d'expliquer que ${currentArg2Simple}.`,
-              titleB: 'Variante 6 : « Style Soigné & Engagé »',
+              titleA: 'Claire & Simple : Introduction Complète avec Plan',
+              descA: 'Clarté maximale avec annonce naturelle des deux axes convergents.',
+              textA: `Aujourd'hui, ${theme} est au cœur de nombreuses discussions dans notre société. Pour répondre à cette question, mon avis est simple et clair : je soutiens que ${avis}. Pourquoi cette position paraît-elle juste ? Nous montrerons d'abord que ${currentArg1Simple}, puis nous expliquerons que ${currentArg2Simple}.`,
+              titleB: 'Soutenue & Enrichie : Style Soigné & Engagé',
               descB: isTroncCommun
-                ? 'Expression cultivée et persuasive, prête pour votre rédaction.'
-                : 'Expression cultivée et persuasive, prête pour la copie d\'examen.',
+                ? 'Expression soutenue et persuasive, prête pour votre rédaction.'
+                : 'Expression soutenue et persuasive, prête pour la copie d\'examen.',
               textB: `Dans une société en constante évolution, réfléchir ${contractPreposition('à', theme)} demeure indispensable. Pour ma part, j'adhère entièrement à la thèse selon laquelle ${avis}. Comment justifier ce point de vue ? C'est ce que nous développerons dans les paragraphes suivants.`,
             },
           ];
@@ -2122,50 +2122,50 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
         const hooks =
           isIngratitudeTopic && selectedOeuvre === 'La Boîte à Merveilles'
             ? [
-                `D'après les événements marquants de La Boîte à Merveilles, Ahmed Sefrioui nous invite à réfléchir profondément sur la générosité et l'ingratitude dans les relations humaines.`,
-                `À travers les pages de La Boîte à Merveilles, Ahmed Sefrioui met en lumière la fragilité de la reconnaissance face à l'intérêt personnel, une problématique toujours actuelle.`,
-                `Nul ne peut nier que la question de l'entraide et de la reconnaissance occupe une place prépondérante au sein de notre société, tout comme dans l'univers de La Boîte à Merveilles.`,
+                `Dans La Boîte à Merveilles, Ahmed Sefrioui nous invite à réfléchir sur la générosité et l'ingratitude dans les relations humaines, un sujet toujours présent aujourd'hui.`,
+                `À travers les pages de La Boîte à Merveilles, Ahmed Sefrioui met en lumière la fragilité de la reconnaissance face à l'intérêt personnel, une problématique d'une brûlante actualité.`,
+                `Nul ne peut nier que l'entraide et la reconnaissance occupent une place essentielle dans notre société, tout comme dans La Boîte à Merveilles.`,
                 `En découvrant le récit d'Ahmed Sefrioui dans La Boîte à Merveilles, le lecteur mesure combien la confiance et la loyauté sont mises à l'épreuve dans la vie quotidienne.`,
-                `Il est indéniable que la littérature reflète nos dilemmes moraux : dans La Boîte à Merveilles, Ahmed Sefrioui soulève avec finesse la question de la bonté confrontée à l'ingratitude.`,
+                `Il est indéniable que la question de la bonté face à l'ingratitude, déjà présente dans La Boîte à Merveilles, continue de nous interroger aujourd'hui.`,
                 `Force est de constater que la générosité traverse les époques ; déjà perceptible dans La Boîte à Merveilles, elle continue aujourd'hui de susciter de vives interrogations.`,
               ]
             : [
-                `D'après les événements marquants de ${oeuvreReadingLabel}, l'auteur nous invite à réfléchir profondément sur ${theme}, une réalité qui résonne encore dans notre société.`,
+                `Dans ${oeuvreReadingLabel}, l'auteur nous invite à réfléchir sur ${theme}, un sujet qui reste très présent dans notre société actuelle.`,
                 `À travers les pages saisissantes de ${oeuvreReadingLabel}, l'auteur met en lumière les enjeux liés ${contractPreposition('à', theme)}, révélant une problématique d'une brûlante actualité.`,
-                `Nul ne peut nier que la question ${contractPreposition('de', theme)} occupe aujourd'hui une place prépondérante au sein de notre société, tout comme dans l'univers de ${oeuvreReadingLabel}.`,
+                `Nul ne peut nier que la question ${contractPreposition('de', theme)} occupe aujourd'hui une place importante dans notre société, tout comme dans ${oeuvreReadingLabel}.`,
                 `En découvrant l'univers de ${oeuvreReadingLabel}, le lecteur mesure combien ${theme} marque durablement l'expérience humaine et éclaire les débats de notre époque.`,
-                `Il est indéniable que la littérature offre un miroir fidèle de nos questionnements contemporains : dans ${oeuvreReadingLabel}, la problématique ${contractPreposition('de', theme)} occupe une place centrale.`,
+                `Il est indéniable que ${theme}, déjà au cœur de ${oeuvreReadingLabel}, demeure aujourd'hui un sujet qui suscite de nombreuses discussions.`,
                 `Force est de constater que la question ${contractPreposition('de', theme)} traverse les époques ; déjà perceptible dans ${oeuvreReadingLabel}, elle continue aujourd'hui de susciter de vives réflexions.`,
               ];
 
         if (selectedPlan === 'DIALECTIQUE') {
           pairs = [
             {
-              titleA: 'Variante 1 : « Lien Direct Œuvre & Société »',
-              descA: 'Accroche concrète reliée à l\'œuvre, débat clair et problématique directe.',
-              textA: `${hooks[0]} Si certains pensent que ${t1}, d'autres estiment au contraire que ${t2}. Dès lors, ${qCentral} ?`,
-              titleB: 'Variante 2 : « Immersion Littéraire Fluide »',
-              descB: 'Entrée par la lecture de l\'œuvre, style naturel et question bien posée.',
-              textB: `${hooks[1]} D'un côté, certains défendent l'idée que ${t1} ; d'un autre côté, d'autres affirment que ${t2}. On peut alors se demander : ${qCentral} ?`,
+              titleA: 'Claire & Simple : Lien Œuvre & Débat Clair',
+              descA: 'Style clair et naturel : bonne amorce sur l\'œuvre, contexte simple et confrontation directe.',
+              textA: `${hooks[0]} Si certains pensent que ${t1}, d'autres estiment au contraire que ${t2}. Dès lors, ${qCentral} ? Nous examinerons d'abord le premier avis avant d'étudier le point de vue opposé.`,
+              titleB: 'Soutenue & Enrichie : Immersion Littéraire Fluide',
+              descB: 'Entrée soutenue par la lecture de l\'œuvre et problématique nuancée.',
+              textB: `${hooks[1]} D'un côté, certains défendent l'idée que ${t1} ; d'un autre côté, d'autres affirment que ${t2}. On peut alors se demander : ${qCentral} ? Nous analyserons successivement ces deux positions.`,
             },
             {
-              titleA: 'Variante 3 : « Constat Humain & Confrontation »',
-              descA: 'Opposition équilibrée qui valorise l\'œuvre et introduit la tension du sujet.',
-              textA: `${hooks[2]} Tandis qu'une partie de l'opinion soutient que ${t1}, d'autres personnes pensent plutôt que ${t2}. Face à ces deux points de vue, ${qCentral} ?`,
-              titleB: 'Variante 4 : « Entrée par le Récit & Nuance »',
-              descB: 'Tournure variée qui évite les clichés et prépare le débat dialectique.',
+              titleA: 'Claire & Simple : Constat Actuel & Confrontation',
+              descA: 'Phrases fluides et accessibles reliant naturellement l\'œuvre au débat.',
+              textA: `${hooks[2]} Tandis que les uns soutiennent que ${t1}, d'autres pensent plutôt que ${t2}. Face à ces deux points de vue, ${qCentral} ? Nous verrons d'abord les arguments favorables à la première idée, puis ses limites.`,
+              titleB: 'Soutenue & Enrichie : Entrée par le Récit & Nuance',
+              descB: 'Tournure soutenue et variée qui prépare avec élégance le débat dialectique.',
               textB: `${hooks[3]} Ce sujet divise les avis : pour les uns, il est évident que ${t1}, alors que pour les autres, il faut reconnaître que ${t2}. On est donc en droit de se demander : ${qCentral} ?`,
             },
             {
-              titleA: 'Variante 5 : « Introduction Complète + Annonce du Plan »',
-              descA: 'Inclut les 4 étapes officielles (accroche, débat, question, annonce du plan).',
-              textA: `${hooks[4]} Alors que beaucoup affirment que ${t1}, d'autres soulignent au contraire que ${t2}. Dès lors, ${qCentral} ? Dans un premier temps, nous présenterons les arguments favorables à cette idée, avant d'examiner ses limites dans un second temps.`,
+              titleA: 'Claire & Simple : Introduction Complète avec Plan',
+              descA: 'Les 4 étapes clés dans un français clair, naturel et bien contextualisé.',
+              textA: `${hooks[4]} Alors que beaucoup affirment que ${t1}, d'autres soulignent au contraire que ${t2}. Dès lors, ${qCentral} ? Dans un premier temps, nous présenterons la première thèse, avant d'examiner ses limites dans un second temps.`,
               titleB: isTroncCommun
-                ? 'Variante 6 : « Style Soigné Tronc Commun + Annonce Fluide »'
-                : 'Variante 6 : « Style Soigné 1ère Bac + Annonce Fluide »',
+                ? 'Soutenue & Enrichie : Style Soigné Tronc Commun'
+                : 'Soutenue & Enrichie : Style Soigné 1ère Bac',
               descB: isTroncCommun
-                ? 'Paragraphe d\'introduction complet, élégant et naturel pour le Tronc Commun.'
-                : 'Paragraphe d\'introduction complet, élégant et naturel pour le Régional.',
+                ? 'Paragraphe d\'introduction complet, soutenu et élégant pour le Tronc Commun.'
+                : 'Paragraphe d\'introduction complet, soutenu et élégant pour le Régional.',
               textB: `${hooks[5]} En effet, si certains défendent avec conviction que ${t1}, d'autres rappellent avec prudence que ${t2}. Dès lors, comment trouver un juste équilibre face à cette question ? C'est ce que nous allons analyser en étudiant successivement les deux points de vue.`,
             },
           ];
@@ -2174,30 +2174,30 @@ export const AtelierProduction: React.FC<AtelierProductionProps> = ({
           const qSimple = cleanQuestionSentence(currentQuestionSimple);
           pairs = [
             {
-              titleA: 'Variante 1 : « Lien Œuvre & Position Claire »',
-              descA: 'Accroche précise sur l\'œuvre et prise de position ferme dès l\'introduction.',
-              textA: `${hooks[0]} Pour ma part, je pense clairement que ${avis}. Dès lors, ${qSimple} ?`,
-              titleB: 'Variante 2 : « Immersion Littéraire & Conviction »',
-              descB: 'Entrée par la lecture de l\'œuvre et affirmation personnelle naturelle.',
-              textB: `${hooks[1]} En ce qui me concerne, je suis convaincu que ${avis}. Dès lors, ${qSimple} ?`,
+              titleA: 'Claire & Simple : Lien Œuvre & Position Claire',
+              descA: 'Bonne amorce accessible sur l\'œuvre, contexte clair et avis assumé.',
+              textA: `${hooks[0]} Pour ma part, je pense clairement que ${avis}. Dès lors, ${qSimple} ? C'est ce que nous allons montrer à travers deux arguments précis.`,
+              titleB: 'Soutenue & Enrichie : Immersion Littéraire & Conviction',
+              descB: 'Entrée soutenue par la lecture de l\'œuvre et affirmation personnelle valorisante.',
+              textB: `${hooks[1]} En ce qui me concerne, je suis convaincu que ${avis}. Dès lors, ${qSimple} ? Nous justifierons cette position dans les paragraphes suivants.`,
             },
             {
-              titleA: 'Variante 3 : « Constat Moral & Avis Assumé »',
-              descA: 'Formulation claire et directe avec question centrée sur les raisons.',
-              textA: `${hooks[2]} Personnellement, je partage pleinement l'idée que ${avis}. Pour quelles raisons cette position paraît-elle la plus juste ?`,
-              titleB: 'Variante 4 : « Entrée par le Récit & Thèse Ferme »',
-              descB: 'Style fluide et engagé adapté au plan simple.',
+              titleA: 'Claire & Simple : Constat Actuel & Avis Assumé',
+              descA: 'Formulation simple et directe avec question centrée sur les raisons.',
+              textA: `${hooks[2]} Personnellement, je partage pleinement l'idée que ${avis}. Pour quelles raisons cette position paraît-elle la plus juste ? C'est ce que nous allons expliquer clairement.`,
+              titleB: 'Soutenue & Enrichie : Entrée par le Récit & Thèse Ferme',
+              descB: 'Style soutenu et engagé adapté au plan simple.',
               textB: `${hooks[3]} À mon avis, il est évident que ${avis}. On peut alors se demander : ${qSimple} ?`,
             },
             {
-              titleA: 'Variante 5 : « Introduction Complète avec Plan Simple »',
-              descA: 'Intègre les 4 étapes du plan simple avec annonce des 2 arguments.',
+              titleA: 'Claire & Simple : Introduction Complète avec Plan',
+              descA: 'Intègre les 4 étapes du plan simple dans un style fluide et naturel.',
               textA: `${hooks[4]} Face à cette question, mon point de vue est clair : je soutiens que ${avis}. Sur quels arguments solides peut-on s'appuyer ? Dans un premier temps, nous montrerons que ${currentArg1Simple}, avant d'expliquer que ${currentArg2Simple}.`,
-              titleB: 'Variante 6 : « Style Soigné & Persuasif »',
+              titleB: 'Soutenue & Enrichie : Style Soigné & Persuasif',
               descB: isTroncCommun
-                ? 'Introduction complète et naturelle prête pour votre rédaction.'
-                : 'Introduction complète et naturelle prête pour l\'examen.',
-              textB: `${hooks[5]} Pour ma part, je reste persuadé que ${avis}. Comment expliquer que ce choix s'impose avec autant de clarté ? C'est ce que nous allons démontrer à l'aide d'arguments précis et d'exemples tirés de l'œuvre.`,
+                ? 'Introduction soutenue et naturelle prête pour votre rédaction.'
+                : 'Introduction soutenue et naturelle prête pour l\'examen.',
+              textB: `${hooks[5]} Pour ma part, je reste persuadé que ${avis}. Comment expliquer que ce choix s'impose avec autant de clarté ? C'est ce que nous allons démontrer à l'aide d'arguments précis.`,
             },
           ];
         }
