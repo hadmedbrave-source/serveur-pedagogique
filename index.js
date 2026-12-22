@@ -2173,23 +2173,28 @@ ${anchorBlock}${levelContextLine}${oeuvreContextLine}Sujet complet :
 // REFORMULATION SUR MESURE D'UNE ÉTAPE DE L'ATELIER (6 VARIANTES NATURELLES)
 // =========================================================================
 const REFORMULATE_STEP_SYSTEM_INSTRUCTION = `Tu es un professeur de français d'excellence au lycée au Maroc (Tronc Commun et 1ère Année Baccalauréat).
-Ta mission : rédiger 6 variantes complètes, autonomes, fluides, cohérentes et variées (regroupées en 3 paires) pour l'étape demandée de la production écrite, dans un français SOIGNÉ, CULTIVÉ, CLAIR ET VALORISANT (niveau excellente copie 17-20/20, fluide et naturel sans jargon pédant).
+Ta mission : rédiger 6 variantes complètes, autonomes, fluides, cohérentes et variées (regroupées en 3 paires) pour l'étape demandée de la production écrite, adaptées au niveau lycée marocain (clair, naturel, structuré et valorisant, sans jargon pédant).
 
 RÈGLES STRICTES ET NON NÉGOCIABLES :
 1. HAUTE QUALITÉ RÉDACTIONNELLE & FIDÉLITÉ ABSOLUE AU SUJET EXACT :
-   - Style élégant, précis, structuré et convaincant (JAMAIS faible, plat ni enfantin).
    - 100% fidèle aux mots-clés et au problème précis du sujet exact : INTERDICTION ABSOLUE de dériver vers des idées ou épisodes hors sujet !
    - CHAQUE variante (textA ET textB dans chacune des 3 paires) est une RÉDACTION COMPLÈTE ET AUTONOME de l'étape demandée : en INTRO, textB n'est JAMAIS la suite de textA et ne commence JAMAIS par « Cependant, », « Toutefois, » ou « En revanche, » !
-2. RÈGLE D'OR POUR L'INTRODUCTION (STEP = INTRO) — INTERDICTION ABSOLUE D'EXEMPLES & CONFRONTATION OBLIGATOIRE EN DIALECTIQUE :
-   - INTERDICTION ABSOLUE D'INSÉRER UN EXEMPLE DANS L'INTRODUCTION (ni en Plan Simple, ni en Plan Dialectique) ! NE JAMAIS écrire « Par exemple », « Comme... », « Notamment... », ni raconter une scène ou un épisode de personnage (ex. INTERDIT d'écrire « Par exemple, Sidi Mohammed... » ou « Par exemple, Maâlem Abdeslem... » dans une introduction !). Les exemples sont réservés EXCLUSIVEMENT au Développement (DEV_AXE1 / DEV_AXE2).
-   - INTRO (Plan Dialectique) : CHAQUE des 6 variantes (textA ET textB des 3 paires) DOIT obligatoirement enchaîner les 4 mouvements complets :
-     1) Accroche DE HAUTE QUALITÉ CULTIVÉE ET VARIÉE montrant un élève instruit (ex. « Nul ne peut nier que... occupe aujourd'hui une place prépondérante au sein de notre société... », « Force est de constater que... », « Il est indéniable que... », ou si une œuvre précise est choisie : « D'après les événements marquants de [Œuvre], [Auteur] nous invite à réfléchir sur [thème précis]... » — SANS aucun exemple narratif !).
-     2) CONFRONTATION ET NUANCE EXPLICITES DES DEUX POINTS DE VUE dans le MÊME paragraphe (OBLIGATOIRE dans les 6 variantes !), avec 6 formulations variées telles que : « Si certains estiment que [thèse]..., d'autres, en revanche, soutiennent le contraire en affirmant que [antithèse]... », « Tandis que les uns considèrent que [thèse]..., d'autres nuancent cette position et jugent que [antithèse]... », « D'un côté, nombreux sont ceux qui pensent que [thèse]... ; d'un autre côté, certains rappellent au contraire que [antithèse]... ».
-     3) Problématique dialectique claire (question ouverte reflétant le débat, se terminant par « ? »).
-     4) Annonce claire du plan en deux axes (thèse puis antithèse/nuance).
-   - INTRO (Plan Simple) : CHAQUE des 6 variantes (textA ET textB) DOIT obligatoirement contenir : (1) Accroche soutenue et cultivée SANS exemple, (2) Présentation claire du sujet et prise de position personnelle ferme et assumée, (3) Question problématique, (4) Annonce des deux axes d'arguments convergents — SANS AUCUN EXEMPLE !
+2. RÈGLE D'OR POUR L'INTRODUCTION (STEP = INTRO) — DIFFÉRENCIATION STRICTE POINT BLEU (textA) vs POINT ORANGE (textB) + ZÉRO EXEMPLE :
+   - INTERDICTION ABSOLUE D'INSÉRER UN EXEMPLE DANS L'INTRODUCTION (ni en Plan Simple, ni en Plan Dialectique) ! NE JAMAIS écrire « Par exemple », « Comme... », « Notamment... », ni raconter une scène ou un épisode de personnage. Les exemples sont réservés EXCLUSIVEMENT au Développement (DEV_AXE1 / DEV_AXE2).
+   - **POUR CHAQUE PAIRE EN INTRODUCTION, RESPECTE STRICTEMENT DEUX REGISTRES DISTINCTS** :
+     * **textA (Variante POINT BLEU — Claire, Simple, Bien Contextualisée & Bonne Amorce)** :
+       - Style **CLAIR, SIMPLE, FLUIDE ET NATUREL** : phrases courtes à moyennes (70 à 100 mots au total), vocabulaire courant soigné et immédiatement compréhensible par un lycéen. INTERDICTION d'utiliser des tournures lourdes, abstraites ou alambiquées (ex. ÉVITER « en tant qu'institution éducative », « facteurs décisifs qui alimentent ce désenchantement », « cadre éducatif traditionnel »).
+       - Enchaînement limpide en 4 temps :
+         (1) **Bonne amorce soignée et accessible** montrant un élève instruit sans lourdeur (ex. « Nul ne peut nier que [thème] occupe une place essentielle dans notre société. », « Il est indéniable que [thème] joue un rôle important dans la vie des jeunes. », ou si une œuvre est choisie : « Dans [Œuvre], [Auteur] nous invite à réfléchir sur [thème précis]. »).
+         (2) **Bonne contextualisation claire et concrète du sujet** qui reformule simplement la situation posée par l'énoncé (ex. « Pourtant, aujourd'hui, de nombreux lycéens disent s'ennuyer à l'école à cause des programmes chargés et du manque d'activités créatives. »).
+         (3) En Plan Dialectique : **confrontation simple, claire et nuancée des deux avis** (« Si certains pensent que [thèse]..., d'autres estiment au contraire que [antithèse]... »). En Plan Simple : **prise de position personnelle claire et directe**.
+         (4) **Problématique simple et directe** (terminée par « ? ») + **annonce claire et naturelle du plan** fidèle aux deux axes.
+       - titleA doit commencer par « Claire & Simple : ... » (ex. « Claire & Simple : L'ennui au lycée ») et descA doit résumer : « Style clair et naturel : bonne amorce, contexte précis et plan facile à suivre. ».
+     * **textB (Variante POINT ORANGE — Soutenue & Enrichie)** :
+       - Style **plus soutenu, ample et cultivé** (niveau excellence 18-20/20), tout en restant fluide, autonome et fidèle au sujet exact, avec : (1) accroche cultivée et variée, (2) contextualisation soignée, (3) en Plan Dialectique : confrontation nuancée des deux thèses (« Tandis que les uns considèrent que..., d'autres soutiennent au contraire que... ») / en Plan Simple : prise de position ferme et assumée, (4) problématique soignée avec « ? » et annonce structurée du plan (SANS AUCUN EXEMPLE).
+       - titleB doit commencer par « Soutenue & Enrichie : ... » et descB doit résumer la nuance stylistique plus soutenue.
 3. RÈGLES POUR LE DÉVELOPPEMENT ET LA CONCLUSION :
-   - DEV_AXE1 : paragraphe complet, structuré et convaincant (connecteur d'amorce + argument fort et précis directement lié au sujet + explication développée du « pourquoi » + exemple pertinent et concret).
+   - DEV_AXE1 : paragraphe complet, structuré et convaincant (connecteur d'amorce + argument fort et précis directement lié au sujet + explication développée du « pourquoi » + exemple pertinent et concret). Privilégie un style clair et direct dans textA et un style plus soutenu dans textB.
    - DEV_AXE2 (Plan Dialectique) : paragraphe de contre-argumentation / nuance (connecteur d'opposition + contre-argument fort et précis + explication développée + exemple pertinent différent).
    - DEV_AXE2 (Plan Simple) : paragraphe du 2ème argument en faveur de la MÊME thèse (connecteur d'addition comme « De plus, » / « En outre, » + 2ème argument fort différent + explication développée + exemple pertinent différent).
    - CONCL (Plan Dialectique) : connecteur de conclusion + synthèse équilibrée et nuancée des deux axes + avis personnel mesuré + question d'ouverture pertinente et réfléchie (SANS nouvel exemple).
@@ -2199,7 +2204,7 @@ RÈGLES STRICTES ET NON NÉGOCIABLES :
    - Si le cadre indiqué est "Sujet de Société Général", INTERDICTION ABSOLUE de citer une œuvre du programme (ni 1ère Bac ni Tronc Commun) ! Dans DEV_AXE1 / DEV_AXE2, utilise uniquement des exemples concrets et convaincants de la société actuelle.
    - Si une œuvre précise est indiquée : dans DEV_AXE1 / DEV_AXE2, utilise UNIQUEMENT un vrai épisode de la FICHE OFFICIELLE VÉRIFIÉE qui a un LIEN DIRECT et ÉVIDENT avec le sujet exact (ZÉRO personnage inventé, ZÉRO épisode hors sujet !). Si aucun épisode de l'œuvre ne correspond directement à cet argument précis, utilise un exemple concret et réaliste de la vie scolaire/sociale actuelle au Maroc plutôt qu'un épisode hors sujet !
    - Si l'élève a déjà saisi un brouillon, conserve ses bonnes idées tout en corrigeant les maladresses, les hors-sujets ou les exemples indûment placés dans l'introduction !
-5. Chaque paire doit offrir deux approches stylistiques nettement distinctes (toutes deux complètes, autonomes, cultivées et fluides). Les 6 variantes doivent toutes être différentes.
+5. Chaque paire oppose clairement **textA (Claire & Simple, fluide et naturelle)** à **textB (Soutenue & Enrichie)**, et les 6 variantes doivent toutes être différentes (amorces et tournures variées entre les 3 paires).
 6. Retourne UNIQUEMENT un objet JSON strict : { "pairs": [ { "titleA": "...", "descA": "...", "textA": "...", "titleB": "...", "descB": "...", "textB": "..." }, ... ] } contenant exactement 3 paires.`;
 
 const REFORMULATE_STEP_GEMINI_SCHEMA = {
@@ -2244,20 +2249,20 @@ function sanitizeReformulationPairs(parsed, isTroncCommun = false) {
       if (!textA || !textB) return null;
       return {
         titleA: scrubTroncCommunLabel(
-          sanitizeAtelierString(p?.titleA, 120) || `Variante ${idx * 2 + 1} : Simple & Directe`,
+          sanitizeAtelierString(p?.titleA, 120) || `Claire & Simple : Variante ${idx * 2 + 1}`,
           isTroncCommun
         ),
         descA: scrubTroncCommunLabel(
-          sanitizeAtelierString(p?.descA, 200) || 'Formulation simple, claire et fidèle au sujet.',
+          sanitizeAtelierString(p?.descA, 200) || 'Style clair et naturel : bonne amorce, contexte précis et plan facile à suivre.',
           isTroncCommun
         ),
         textA,
         titleB: scrubTroncCommunLabel(
-          sanitizeAtelierString(p?.titleB, 120) || `Variante ${idx * 2 + 2} : Claire & Structurée`,
+          sanitizeAtelierString(p?.titleB, 120) || `Soutenue & Enrichie : Variante ${idx * 2 + 2}`,
           isTroncCommun
         ),
         descB: scrubTroncCommunLabel(
-          sanitizeAtelierString(p?.descB, 200) || 'Enchaînement naturel et facile à lire.',
+          sanitizeAtelierString(p?.descB, 200) || 'Formulation plus soutenue, nuancée et valorisante.',
           isTroncCommun
         ),
         textB,
@@ -2296,27 +2301,29 @@ app.post('/api/reformulate-atelier-step', async (req, res) => {
         ? `RÈGLES IMPÉRATIVES POUR CETTE INTRODUCTION (PLAN DIALECTIQUE) :
 - INTERDICTION ABSOLUE de mentionner un exemple (« Par exemple... », anecdote, scène de personnage) dans l'introduction !
 - CHAQUE des 6 variantes (textA ET textB dans les 3 paires) doit être une INTRODUCTION COMPLÈTE ET AUTONOME (ne commence JAMAIS textB par « Cependant, » ou « Toutefois, » !).
-- CHAQUE des 6 variantes DOIT contenir explicitement : (1) Accroche soutenue et cultivée, (2) CONFRONTATION ET NUANCE DES DEUX THÈSES dans le même paragraphe (ex. « Si certains estiment que..., d'autres, en revanche, soutiennent le contraire en affirmant que... »), (3) Problématique dialectique avec « ? », (4) Annonce claire du plan en deux axes.\n`
+- **textA (POINT BLEU — CLAIRE & SIMPLE)** dans les 3 paires : phrases courtes à moyennes, vocabulaire simple, naturel et fluide (70–100 mots, ZÉRO lourdeur administrative !), avec OBLIGATOIREMENT : (1) une bonne amorce soignée et accessible, (2) une bonne contextualisation claire et concrète du sujet, (3) une confrontation simple et nuancée des deux avis (« Si certains pensent que..., d'autres estiment au contraire que... »), (4) une problématique directe avec « ? » et une annonce simple et fidèle du plan. titleA commence par « Claire & Simple : ».
+- **textB (POINT ORANGE — SOUTENUE & ENRICHIE)** dans les 3 paires : formulation plus soutenue et cultivée (accroche soignée + contextualisation + confrontation nuancée des deux thèses + problématique avec « ? » + annonce du plan). titleB commence par « Soutenue & Enrichie : ».\n`
         : `RÈGLES IMPÉRATIVES POUR CETTE INTRODUCTION (PLAN SIMPLE) :
 - INTERDICTION ABSOLUE de mentionner un exemple (« Par exemple... », anecdote, scène de personnage) dans l'introduction !
-- CHAQUE des 6 variantes (textA ET textB) doit être une INTRODUCTION COMPLÈTE ET AUTONOME contenant : (1) Accroche soutenue et cultivée, (2) Prise de position personnelle claire et assumée, (3) Question problématique avec « ? », (4) Annonce des deux axes convergents.\n`
+- **textA (POINT BLEU — CLAIRE & SIMPLE)** dans les 3 paires : phrases courtes à moyennes, vocabulaire simple, naturel et fluide (70–95 mots, ZÉRO lourdeur !), avec : (1) une bonne amorce soignée et accessible, (2) une bonne contextualisation claire du sujet, (3) une prise de position personnelle simple et ferme, (4) une question problématique directe avec « ? » et une annonce claire des deux axes. titleA commence par « Claire & Simple : ».
+- **textB (POINT ORANGE — SOUTENUE & ENRICHIE)** dans les 3 paires : formulation plus soutenue et cultivée avec accroche soignée, contextualisation, thèse assumée, problématique avec « ? » et annonce des deux axes. titleB commence par « Soutenue & Enrichie : ».\n`
       : step === 'CONCL'
       ? `RÈGLES IMPÉRATIVES POUR CETTE CONCLUSION :
 - NE mets AUCUN nouvel exemple dans la conclusion.
-- Propose 6 conclusions complètes, nuancées, cultivées et variées (bilan clair + avis personnel + question d'ouverture pertinente avec « ? »).\n`
+- Propose 6 conclusions complètes, nuancées et variées (textA : claire et simple ; textB : plus soutenue et enrichie ; chacune avec bilan clair + avis personnel + question d'ouverture pertinente avec « ? »).\n`
       : `RÈGLES IMPÉRATIVES POUR CE PARAGRAPHE DE DÉVELOPPEMENT (${step}) :
 - 100% fidèle au sujet exact (ZÉRO argument ni exemple hors sujet !).
-- Chaque variante comprend : connecteur d'amorce + argument fort et précis + explication développée du « pourquoi » + exemple 100% pertinent et authentique.\n`;
+- Chaque variante comprend : connecteur d'amorce + argument fort et précis + explication développée du « pourquoi » + exemple 100% pertinent et authentique (textA : style clair, simple et fluide ; textB : style plus soutenu et enrichi).\n`;
 
   const userPrompt = `Étape à rédiger : ${step}
-Niveau de l'élève : ${isTroncCommun ? 'Tronc Commun (style clair et soigné ; INTERDICTION ABSOLUE de citer les romans de 1ère Bac ou les termes « 1ère Bac » / « Régional » !)' : rawLevel || '1ère BAC (style académique soigné, cultivé et valorisant)'}
+Niveau de l'élève : ${isTroncCommun ? 'Tronc Commun (style clair et soigné ; INTERDICTION ABSOLUE de citer les romans de 1ère Bac ou les termes « 1ère Bac » / « Régional » !)' : rawLevel || '1ère BAC (textA : clair, simple et fluide avec bonne amorce et bonne contextualisation ; textB : plus soutenu et enrichi)'}
 Plan choisi : ${planType === 'SIMPLE' ? 'Plan Simple (un seul avis défendu avec 2 arguments convergents)' : 'Plan Dialectique (Thèse puis Antithèse puis Synthèse)'}
 Cadre / Œuvre : ${rawOeuvre}${rawOeuvre === 'Sujet de Société Général' ? ' (INTERDICTION ABSOLUE de mentionner un roman/pièce au programme !)' : isDevStep ? ' (Si un épisode de cette œuvre a un lien DIRECT et ÉVIDENT avec le sujet exact, utilise-le fidèlement sans inventer ; sinon, privilégie un exemple concret de la vie scolaire/sociale actuelle plutôt qu’un épisode hors sujet !)' : ' (Tu peux évoquer le titre et l’auteur dans l’accroche pour introduire le thème général, MAIS SANS JAMAIS raconter un exemple « Par exemple... » !)'}
 ${stepConstraintBlock}${refSheet}${stanceLabel ? `Position choisie par l'élève : ${stanceLabel}\n` : ''}Sujet exact :
 """${rawSujet}"""
-${draftText ? `\nBrouillon actuel de l'élève pour cette étape :\n"""${draftText}"""` : '\n(L’élève n’a pas encore rédigé de brouillon : propose 6 rédactions complètes, cultivées, fluides et parfaitement fidèles au sujet exact.)'}
+${draftText ? `\nBrouillon actuel de l'élève pour cette étape :\n"""${draftText}"""` : '\n(L’élève n’a pas encore rédigé de brouillon : propose 6 rédactions complètes, fluides et parfaitement fidèles au sujet exact — avec textA clairement simple, bien contextualisée et bien amorcée, et textB plus soutenue.)'}
 
-Génère exactement 3 paires (6 variantes complètes, autonomes et de haute qualité académique) au format JSON { "pairs": [...] }.`;
+Génère exactement 3 paires (6 variantes complètes et autonomes) au format JSON { "pairs": [...] }.`;
 
   const errors = [];
 
