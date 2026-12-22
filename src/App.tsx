@@ -50,6 +50,7 @@ import { SubjectScannerModal } from './components/SubjectScannerModal';
 import {
   DEFAULT_BAREME,
   GradingBareme,
+  GradingCriterion,
   CriterionScoreResult,
   GradingGridResult,
   formatBaremeNumber,
@@ -94,6 +95,7 @@ export interface RegionalSubject {
   isModifiedByTeacher?: boolean;
   isDeleted?: boolean;
   dateModif?: string;
+  updatedAtMs?: number;
 }
 
 export interface InkColorOption {
@@ -893,6 +895,43 @@ export default function App() {
     }
   };
 
+  const areBaremesEqual = (a?: GradingBareme, b?: GradingBareme): boolean => {
+    const sa = sanitizeBareme(a);
+    const sb = sanitizeBareme(b);
+    if (!sa && !sb) return true;
+    if (!sa || !sb) return false;
+    if (sa.total !== sb.total || sa.criteria.length !== sb.criteria.length) return false;
+    return sa.criteria.every((c, idx) => {
+      const other = sb.criteria[idx];
+      return other && c.label === other.label && c.maxPoints === other.maxPoints;
+    });
+  };
+
+  const hasUnsyncedLocalSubjectChanges = (
+    localSub: RegionalSubject,
+    cloudSub?: RegionalSubject
+  ): boolean => {
+    if (!cloudSub || cloudSub.isDeleted) return true;
+    const localHasBareme = Boolean(sanitizeBareme(localSub.bareme));
+    const cloudHasBareme = Boolean(sanitizeBareme(cloudSub.bareme));
+    // Si la version locale porte un barème absent ou différent dans le Cloud et n'est pas plus ancienne, la conserver
+    if (localHasBareme && !cloudHasBareme) return true;
+    if (
+      !areBaremesEqual(localSub.bareme, cloudSub.bareme) &&
+      (localSub.updatedAtMs || 0) >= (cloudSub.updatedAtMs || 0)
+    ) {
+      return true;
+    }
+    const contentChanged =
+      localSub.titre.trim() !== cloudSub.titre.trim() ||
+      localSub.consigne.trim() !== cloudSub.consigne.trim() ||
+      (localSub.conseilsEnseignant || '').trim() !== (cloudSub.conseilsEnseignant || '').trim();
+    if (contentChanged && (localSub.updatedAtMs || 0) > (cloudSub.updatedAtMs || 0)) {
+      return true;
+    }
+    return false;
+  };
+
   const mergeAllSubjectSources = (
     firestoreDocs: RegionalSubject[],
     serverDocs: RegionalSubject[],
@@ -926,12 +965,19 @@ export default function App() {
       }
     });
 
-    const pushIfNew = (item: RegionalSubject, forceTeacherSource = false) => {
+    const pushIfNew = (item: RegionalSubject, forceTeacherSource = false, isLocalOverride = false) => {
       if (!item || !item.id || deletedIds.has(item.id)) return;
       const existing = activeById.get(item.id);
       if (existing) {
-        if (!existing.bareme && item.bareme) {
-          activeById.set(item.id, { ...existing, bareme: item.bareme });
+        if (isLocalOverride && hasUnsyncedLocalSubjectChanges(item, existing)) {
+          activeById.set(
+            item.id,
+            forceTeacherSource ? { ...existing, ...item, sourceEnseignant: true } : { ...existing, ...item }
+          );
+          return;
+        }
+        if (!sanitizeBareme(existing.bareme) && sanitizeBareme(item.bareme)) {
+          activeById.set(item.id, { ...existing, bareme: sanitizeBareme(item.bareme) });
         }
         return;
       }
@@ -940,16 +986,16 @@ export default function App() {
     };
 
     // Priorité 1 : Sujets actifs stockés dans la base cloud Firestore (source de vérité multi-appareils)
-    firestoreDocs.filter((s) => !s.isDeleted).forEach((s) => pushIfNew(s, true));
+    firestoreDocs.filter((s) => !s.isDeleted).forEach((s) => pushIfNew(s, true, false));
 
-    // Priorité 2 : Sujets actifs sauvegardés localement dans ce navigateur (évite toute perte à l'actualisation)
-    localDocs.filter((s) => !s.isDeleted).forEach((s) => pushIfNew(s, true));
+    // Priorité 2 : Sujets actifs sauvegardés localement dans ce navigateur (préserve aussi les mises à jour locales de barème non encore synchronisées)
+    localDocs.filter((s) => !s.isDeleted).forEach((s) => pushIfNew(s, true, true));
 
     // Priorité 3 : Sujets actifs provenant du serveur Express (/api/teacher-subjects)
-    serverDocs.filter((s) => !s.isDeleted).forEach((s) => pushIfNew(s, true));
+    serverDocs.filter((s) => !s.isDeleted).forEach((s) => pushIfNew(s, true, false));
 
     // Priorité 4 : Sujets par défaut de la plateforme non supprimés et non surchargés
-    DEFAULT_REGIONAL_SUBJECTS.forEach((s) => pushIfNew(s, false));
+    DEFAULT_REGIONAL_SUBJECTS.forEach((s) => pushIfNew(s, false, false));
 
     return orderedIds.map((id) => activeById.get(id)!).filter(Boolean);
   };
@@ -960,20 +1006,32 @@ export default function App() {
     () => new Set(readCloudCacheSubjects().filter((s) => !s.isDeleted).map((s) => s.id))
   );
   const [localUnsyncedCount, setLocalUnsyncedCount] = useState<number>(() => {
-    const cloudIds = new Set(readCloudCacheSubjects().filter((s) => !s.isDeleted).map((s) => s.id));
-    return readLocalCustomSubjects().filter((s) => !s.isDeleted && !cloudIds.has(s.id)).length;
+    const cloudMap = new Map(
+      readCloudCacheSubjects()
+        .filter((s) => !s.isDeleted)
+        .map((s) => [s.id, s])
+    );
+    return readLocalCustomSubjects().filter(
+      (s) => !s.isDeleted && hasUnsyncedLocalSubjectChanges(s, cloudMap.get(s.id))
+    ).length;
   });
   const [isSyncingLocalToCloud, setIsSyncingLocalToCloud] = useState<boolean>(false);
   const [cloudSyncWarning, setCloudSyncWarning] = useState<string | null>(null);
 
   const refreshCloudSyncStatus = () => {
-    const activeCloudIds = new Set(
-      firestoreSubjectsRef.current.filter((s) => !s.isDeleted).map((s) => s.id)
+    const activeCloudMap = new Map(
+      firestoreSubjectsRef.current
+        .filter((s) => !s.isDeleted)
+        .map((s) => [s.id, s])
     );
     const unsyncedLocal = readLocalCustomSubjects().filter(
-      (s) => !s.isDeleted && !activeCloudIds.has(s.id)
+      (s) => !s.isDeleted && hasUnsyncedLocalSubjectChanges(s, activeCloudMap.get(s.id))
     );
-    setCloudSyncedIds(activeCloudIds);
+    const unsyncedIds = new Set(unsyncedLocal.map((s) => s.id));
+    const fullySyncedIds = new Set(
+      Array.from(activeCloudMap.keys()).filter((id) => !unsyncedIds.has(id))
+    );
+    setCloudSyncedIds(fullySyncedIds);
     setLocalUnsyncedCount(unsyncedLocal.length);
     if (unsyncedLocal.length === 0) {
       setCloudSyncWarning(null);
@@ -1007,18 +1065,20 @@ export default function App() {
   const [teacherAuthLoading, setTeacherAuthLoading] = useState<boolean>(false);
   const [isSavingTeacherSubject, setIsSavingTeacherSubject] = useState<boolean>(false);
 
-  // Pousse automatiquement vers Firestore tous les sujets présents uniquement sur cet ordinateur (localStorage)
+  // Pousse automatiquement vers Firestore tous les sujets ou barèmes modifiés localement
   const syncUnsyncedLocalSubjectsToCloud = async (
     silentIfEmpty = true
   ): Promise<{ synced: number; failed: number; lastError?: string }> => {
     if (!isFirebaseTeacherAdmin(auth.currentUser)) {
       return { synced: 0, failed: 0 };
     }
-    const activeCloudIds = new Set(
-      firestoreSubjectsRef.current.filter((s) => !s.isDeleted).map((s) => s.id)
+    const activeCloudMap = new Map(
+      firestoreSubjectsRef.current
+        .filter((s) => !s.isDeleted)
+        .map((s) => [s.id, s])
     );
     const localUnsynced = readLocalCustomSubjects().filter(
-      (loc) => !loc.isDeleted && !activeCloudIds.has(loc.id)
+      (loc) => !loc.isDeleted && hasUnsyncedLocalSubjectChanges(loc, activeCloudMap.get(loc.id))
     );
     if (localUnsynced.length === 0) {
       if (!silentIfEmpty) {
@@ -1101,9 +1161,15 @@ export default function App() {
         firestoreSubjectsRef.current = fsSubjects;
         writeCloudCacheSubjects(fsSubjects);
 
-        // Retirer de localStorage les sujets déjà confirmés dans le Cloud (et ceux marqués supprimés dans le Cloud)
-        const fsIds = new Set(fsSubjects.map((s) => s.id));
-        const remainingUnsynced = readLocalCustomSubjects().filter((s) => !fsIds.has(s.id));
+        // Retirer de localStorage uniquement les sujets déjà confirmés à l'identique dans le Cloud
+        // (ne jamais écraser une mise à jour locale de barème ou de consigne non encore synchronisée !)
+        const fsById = new Map(fsSubjects.map((s) => [s.id, s]));
+        const remainingUnsynced = readLocalCustomSubjects().filter((localItem) => {
+          const cloudMatch = fsById.get(localItem.id);
+          if (!cloudMatch) return true;
+          if (cloudMatch.isDeleted) return false;
+          return hasUnsyncedLocalSubjectChanges(localItem, cloudMatch);
+        });
         writeLocalCustomSubjects(remainingUnsynced);
 
         rebuildMergedSubjects();
@@ -1623,6 +1689,7 @@ export default function App() {
       sourceEnseignant: true,
       isModifiedByTeacher: true,
       isDeleted: false,
+      updatedAtMs: Date.now(),
     };
 
     // 1. Sauvegarde immédiate et garantie dans localStorage (survit immédiatement à toute actualisation de page)
@@ -1660,6 +1727,7 @@ export default function App() {
             ...firestoreSubjectsRef.current.filter((s) => s.id !== targetId),
           ];
           writeCloudCacheSubjects(firestoreSubjectsRef.current);
+          writeLocalCustomSubjects(readLocalCustomSubjects().filter((s) => s.id !== targetId));
         }
       } catch (cloudErr: any) {
         console.error('Erreur sauvegarde Firestore:', cloudErr);
@@ -1800,6 +1868,20 @@ export default function App() {
       setValidatedSubjectAiAnalysis(null);
     }
   }, [isTroncCommun]);
+
+  // Garder la barre de critères synchronisée si le sujet actif reçoit un barème mis à jour (Cloud / Serveur / Modification)
+  useEffect(() => {
+    if (!activeSubjectItem) return;
+    const latest = regionalSubjects.find((s) => s.id === activeSubjectItem.id);
+    if (!latest) return;
+    const latestBareme = sanitizeBareme(latest.bareme);
+    const currentItemBareme = sanitizeBareme(activeSubjectItem.bareme);
+    if (latestBareme && !areBaremesEqual(latestBareme, currentItemBareme)) {
+      setActiveSubjectItem(latest);
+      setActiveBareme(latestBareme);
+      setCriterionScores([]);
+    }
+  }, [regionalSubjects, activeSubjectItem]);
 
   const levelSubjects = React.useMemo(() => {
     const targetNiveau: SubjectNiveau = isTroncCommun ? 'Tronc Commun' : '1ère Bac';
@@ -8369,9 +8451,28 @@ export default function App() {
                       {teacherBareme.criteria.map((crit, cIdx) => (
                         <span
                           key={crit.id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-teal-200 text-[11px] font-bold text-slate-800 shadow-2xs"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-teal-200 text-[11px] font-bold text-slate-800 shadow-2xs max-w-full"
                         >
-                          <span>{crit.label}</span>
+                          <input
+                            type="text"
+                            value={crit.label}
+                            aria-label={`Intitulé du critère ${cIdx + 1}`}
+                            onChange={(ev) => {
+                              const nextLabel = ev.target.value.slice(0, 120);
+                              const nextCriteria = teacherBareme.criteria.map((itemCrit, i) =>
+                                i === cIdx ? { ...itemCrit, label: nextLabel } : itemCrit
+                              );
+                              const updatedBareme: GradingBareme = {
+                                ...teacherBareme,
+                                criteria: nextCriteria,
+                              };
+                              setTeacherBareme(updatedBareme);
+                              setActiveBareme(updatedBareme);
+                              setCriterionScores([]);
+                            }}
+                            size={Math.max(8, Math.min(34, (crit.label || '').length + 1))}
+                            className="bg-transparent text-[11px] font-bold text-slate-800 outline-none focus:bg-teal-50/70 rounded px-1 min-w-[60px] max-w-[230px]"
+                          />
                           <input
                             type="number"
                             step="0.25"
@@ -8422,14 +8523,65 @@ export default function App() {
                         </span>
                       ))}
                     </div>
-                    <p className="text-[11px] text-teal-800 font-medium">
-                      La barre de critères a été mise à jour automatiquement (vous pouvez ajuster un nombre de points si besoin). Ce barème sera conservé avec le sujet pour tous les élèves.
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <p className="text-[11px] text-teal-800 font-medium">
+                        La barre de critères a été mise à jour automatiquement. Ce barème sera conservé avec le sujet pour tous les élèves.
+                      </p>
+                      {teacherBareme.criteria.length < 12 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextIdx = teacherBareme.criteria.length + 1;
+                            const nextCriteria: GradingCriterion[] = [
+                              ...teacherBareme.criteria,
+                              {
+                                id: `critere_${Date.now()}_${nextIdx}`,
+                                label: `Critère ${nextIdx}`,
+                                maxPoints: 1,
+                              },
+                            ];
+                            const nextTotal =
+                              Math.round(nextCriteria.reduce((acc, c) => acc + c.maxPoints, 0) * 100) / 100;
+                            const updatedBareme: GradingBareme = {
+                              ...teacherBareme,
+                              total: nextTotal,
+                              criteria: nextCriteria,
+                            };
+                            setTeacherBareme(updatedBareme);
+                            setActiveBareme(updatedBareme);
+                            setCriterionScores([]);
+                          }}
+                          className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-teal-600 hover:bg-teal-700 text-white transition cursor-pointer shrink-0"
+                        >
+                          + Ajouter un critère
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
-                  <p className="mt-1.5 text-[11px] text-slate-500 font-medium">
-                    Astuce : si la photo scannée inclut un barème (ex. sur 10 ou sur 20 avec des critères précis), il est extrait automatiquement et enregistré avec le sujet.
-                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      Astuce : si la photo scannée inclut un barème (ex. sur 9, 10 ou 20 avec des critères précis), il est extrait automatiquement et enregistré avec le sujet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const starterBareme: GradingBareme = {
+                          total: DEFAULT_BAREME.total,
+                          isCustom: true,
+                          sourceLabel: 'Barème personnalisé par l’enseignant',
+                          criteria: DEFAULT_BAREME.criteria.map((c) => ({ ...c })),
+                        };
+                        setTeacherBareme(starterBareme);
+                        setActiveBareme(starterBareme);
+                        setCriterionScores([]);
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-300 flex items-center gap-1 transition cursor-pointer shrink-0"
+                    >
+                      <Scale className="w-3 h-3 text-teal-700" />
+                      <span>Personnaliser le barème</span>
+                    </button>
+                  </div>
                 )}
               </div>
 
